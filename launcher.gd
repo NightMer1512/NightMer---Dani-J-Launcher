@@ -13,8 +13,8 @@ extends Control
 const SettingsScript := preload("res://scripts/settings.gd")
 
 const OWNER := "NightMer1512"
-const REPO := "only-upProject"
-const LAUNCHER_VERSION := "3.0.0"
+const REPO := "NightMer - Dani J Launcher"
+const LAUNCHER_VERSION := "3.1.0"
 
 # ---- il gioco
 const GAME_TITLE := "Jump in the Night"

@@ -1,0 +1,9 @@
+JITN Launcher - aggiornamento automatico
+
+- Aggiunto un updater separato per il launcher, indipendente dall'updater del gioco.
+- Controllo della release latest del repository NightMer1512/NightMer---Dani-J-Launcher.
+- Download dell'asset ZIP Windows dedicato, verifica della dimensione e SHA-256 quando disponibile.
+- Helper PowerShell esterno per attendere la chiusura dell'app, aggiornare i file e riavviare.
+- Richiesta UAC gestita quando l'installazione si trova sotto Program Files.
+- Versione launcher allineata a 3.1.0.
+- Nessuna modifica alle pagine, alla grafica o al flusso di aggiornamento del gioco.

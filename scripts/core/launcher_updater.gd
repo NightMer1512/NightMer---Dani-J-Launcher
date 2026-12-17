@@ -12,8 +12,9 @@ extends Node
 # Come pubblicare un aggiornamento
 #   - Crea una release su GitHub nel repository indicato qui sotto.
 #   - Il TAG deve essere la versione, es. "v3.2.0" (più alta di VERSION).
-#   - Allega alla release il launcher esportato: un file .exe oppure uno .zip
-#     (lo zip può contenere anche il file .pck). Il testo della release diventa
+#   - Allega alla release uno ZIP Windows completo con Launcher.exe e Launcher.pck.
+#     Non usare un EXE isolato: il launcher Godot necessita anche del file .pck.
+#     Il testo della release diventa
 #     "Novità" nella schermata Aggiornamenti.
 
 signal state_changed(state: int, message: String)
@@ -22,8 +23,8 @@ signal release_found(version: String, notes: String, date_text: String, size_tex
 
 # ---- CONFIGURAZIONE: repository GitHub che contiene le release del launcher
 const OWNER := "NightMer1512"
-const REPO := "JITN-Launcher"            # <-- cambia con il nome del tuo repository del launcher
-const VERSION := "3.1.0"                 # versione di questo launcher: aggiornala a ogni build
+const REPO := "NightMer---Dani-J-Launcher"
+const VERSION := "3.1.3"
 
 const WORK_DIR := "user://launcher_update"
 const HEADERS := ["User-Agent: JumpInTheNightLauncher", "Accept: application/vnd.github+json"]
@@ -145,13 +146,13 @@ func _pick_asset(assets) -> void:
 		if typeof(a) != TYPE_DICTIONARY:
 			continue
 		var n := str(a.get("name", "")).to_lower()
+		# Preferisci lo ZIP: l'esportazione Windows di Godot può includere
+		# Launcher.exe e Launcher.pck. Un EXE isolato non aggiorna il PCK.
 		var score := -1
-		if n.ends_with(".exe"):
-			score = 3
-		elif n.ends_with(".zip"):
-			score = 2
+		if n.ends_with(".zip"):
+			score = 4
 		if score >= 0 and ("launcher" in n or "jitn" in n or "nightmer" in n):
-			score += 1
+			score += 2
 		if score > best_score:
 			best_score = score
 			best = a
@@ -249,16 +250,18 @@ func install_and_restart() -> bool:
 		lines.append(")")
 	else:
 		var stage := work.path_join("stage").replace("/", "\\")
-		lines.append("if exist \"%s\" rmdir /s /q \"%s\"" % [stage, stage])
-		lines.append("powershell -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -Force -LiteralPath '%s' -DestinationPath '%s'\"" % [src, stage])
+		var exe_name := exe.get_file()
+		var quote: String = "\""
+		lines.append("if exist " + quote + stage + quote + " rmdir /s /q " + quote + stage + quote)
+		var ps_command := "Expand-Archive -Force -LiteralPath '%s' -DestinationPath '%s'" % [src, stage]
+		lines.append("powershell -NoProfile -ExecutionPolicy Bypass -Command " + quote + ps_command + quote)
+		# Le release ZIP possono contenere i file direttamente o dentro una cartella.
+		# Individua la cartella dell'EXE e copia insieme anche il relativo file .pck.
+		lines.append("set " + quote + "SOURCE_DIR=" + quote)
+		lines.append("for /r " + quote + stage + quote + " %%F in (" + exe_name + ") do set " + quote + "SOURCE_DIR=%%~dpF" + quote)
+		lines.append("if not defined SOURCE_DIR goto fail")
 		lines.append(":copy")
-		lines.append("xcopy /y /e /i \"%s\\*\" \"%s\\\" >nul 2>&1" % [stage, exe_dir])
-		lines.append("if errorlevel 1 (")
-		lines.append("  set /a TRIES+=1")
-		lines.append("  if %TRIES% GEQ 15 goto fail")
-		lines.append("  timeout /t 1 /nobreak >nul")
-		lines.append("  goto copy")
-		lines.append(")")
+		lines.append("xcopy /y /e /i " + quote + "%SOURCE_DIR%*" + quote + " " + quote + exe_dir + quote + " >nul 2>&1")
 	lines.append("start \"\" \"%s\"" % exe)
 	lines.append("goto end")
 	lines.append(":fail")
