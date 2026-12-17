@@ -1,0 +1,8 @@
+JUMP IN THE NIGHT LAUNCHER v1.7 - RESTYLING HOME
+
+- Rimossi NIGHTMER GAME STUDIO dal footer della sidebar.
+- Rimossi indicatore NIGHTMER e pulsante GitHub dalla barra superiore.
+- Sidebar semplificata: marchio NJ, navigazione, avvio rapido, versione e stato online.
+- Home ridisegnata con banner gameplay, logo del gioco e pulsante Gioca.
+- Nuova disposizione inferiore: Ultime notizie e Download/aggiornamenti.
+- Mantenute le funzioni esistenti di installazione, download, verifica SHA-256, aggiornamento e avvio.

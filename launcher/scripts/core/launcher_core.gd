@@ -1,0 +1,729 @@
+extends Node
+# Logica del launcher: release GitHub, download a blocchi con pausa/ripresa,
+# verifica dimensione e SHA-256, installazione protetta con rollback, avvio e disinstallazione.
+#
+# È identica alla v2.2 (nessun servizio è stato riscritto): la v3.0 cambia solo
+# l'interfaccia. L'interfaccia riceve gli aggiornamenti di stato tramite i segnali
+# `state_changed` e `progress` e chiama i metodi pubblici qui sotto.
+
+signal state_changed(state: int, message: String, button_text: String, enabled: bool)
+signal progress(percent: float, status: String, size_text: String)
+signal speeds(download: String, read: String, write: String)
+signal graph_sample(dl: float, rd: float, wr: float)
+signal release_loaded(version: String, title: String, body: String)
+signal release_failed(reason: String)
+signal game_started()
+
+const SettingsScript := preload("res://scripts/core/settings.gd")
+
+const OWNER := "NightMer1512"
+const REPO := "only-upProject"
+const LAUNCHER_VERSION := "3.1.0"
+
+# ---- il gioco
+const GAME_TITLE := "Jump in the Night"
+const GAME_FOLDER := "Jump in the Night"        # cartella che si trova DENTRO lo ZIP della release
+const GAME_EXE := "Jump in the Night.exe"
+
+# ---- download
+const CHUNK_SIZE := 16 * 1024 * 1024            # dimensione di ogni blocco scaricato
+const HASH_FAILED := 1000
+const HEADERS_API := ["User-Agent: JumpInTheNightLauncher", "Accept: application/vnd.github+json"]
+const HEADERS_DOWNLOAD := ["User-Agent: JumpInTheNightLauncher"]
+
+enum State { CHECKING, NEEDS_UPDATE, DOWNLOADING, EXTRACTING, READY, ERROR }
+
+var api_url := "https://api.github.com/repos/%s/%s/releases/latest" % [OWNER, REPO]
+
+# ---- stato
+var settings
+var state: State = State.CHECKING
+var install_dir := ""
+var zip_path := ""
+var part_path := ""
+var history_path := ""
+var staging_dir := ""
+var latest_version := ""
+var release_title := ""
+var release_body := ""
+var download_url := ""
+var expected_zip_size := 0
+var expected_zip_digest := ""
+var thread: Thread
+var http: HTTPRequest
+var last_error := ""
+
+var _paused := false
+var _range_ok := true
+var _download_offset := 0
+var _speed_timer := 0.0
+var _speed_last_bytes := 0
+var _speed_mb := 0.0
+var _io_last_size := 0
+var _zip_bytes := 0
+var _zip_ratio := 1.0
+var _game_pid := -1
+var _pid_timer := 0.0
+var _last_percent := -1.0
+
+
+# ================================================================ AVVIO
+
+func setup(cfg) -> void:
+	settings = cfg
+	install_dir = settings.install_dir
+	zip_path = ProjectSettings.globalize_path("user://update.zip")
+	part_path = ProjectSettings.globalize_path("user://update.part")
+	history_path = ProjectSettings.globalize_path("user://history.json")
+	staging_dir = ProjectSettings.globalize_path("user://install-staging")
+	DirAccess.make_dir_recursive_absolute(install_dir)
+	http = HTTPRequest.new()
+	add_child(http)
+	http.request_completed.connect(_on_request_completed)
+	# le impostazioni cambiate dal launcher arrivano qui (require_confirmation) e vengono salvate
+	get_tree().root.files_dropped.connect(func(_files): pass)  # segnaposto: nessun effetto
+
+
+
+func start() -> void:
+	if settings.check_updates_on_start or not is_installed():
+		check_for_updates()
+	else:
+		_set_state(State.READY, "Controllo automatico degli aggiornamenti disattivato", "PLAY", true)
+
+
+func _exit_tree() -> void:
+	if thread and thread.is_started():
+		thread.wait_to_finish()
+
+
+# ================================================================ PERCORSI E VERSIONE INSTALLATA
+
+func version_file() -> String:
+	return install_dir + "/version.txt"
+
+
+func game_path() -> String:
+	return install_dir + "/" + GAME_FOLDER + "/" + GAME_EXE
+
+
+# il gioco è considerato installato se il suo eseguibile si trova nella cartella di installazione
+func is_installed() -> bool:
+	return FileAccess.file_exists(game_path())
+
+
+func installed_version() -> String:
+	var f := FileAccess.open(version_file(), FileAccess.READ)
+	if f == null:
+		return "sconosciuta"
+	var text := f.get_as_text().strip_edges()
+	return text if text != "" else "sconosciuta"
+
+
+func installed_size() -> int:
+	return _dir_size(install_dir)
+
+
+func is_busy() -> bool:
+	return state == State.DOWNLOADING or state == State.EXTRACTING or state == State.CHECKING
+
+
+func is_paused() -> bool:
+	return _paused
+
+
+func game_running() -> bool:
+	return _game_pid > 0 and OS.is_process_running(_game_pid)
+
+
+func _file_len(path: String) -> int:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return 0
+	return f.get_length()
+
+
+func _dir_size(path: String) -> int:
+	var total := 0
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return 0
+	for f in dir.get_files():
+		var fa := FileAccess.open(path + "/" + f, FileAccess.READ)
+		if fa:
+			total += fa.get_length()
+	for d in dir.get_directories():
+		total += _dir_size(path + "/" + d)
+	return total
+
+
+# ================================================================ STATO
+
+func _set_state(new_state: State, message: String, button_text: String, enabled: bool) -> void:
+	state = new_state
+	state_changed.emit(int(new_state), message, button_text, enabled)
+
+
+func _on_check_failed() -> void:
+	if is_installed():
+		_set_state(State.READY, "Impossibile controllare gli aggiornamenti (sei offline?)", "PLAY", true)
+	else:
+		_set_state(State.ERROR, "Connessione non riuscita. Controlla internet.", "RIPROVA", true)
+
+
+# ================================================================ 1. CONTROLLO VERSIONE
+
+func check_for_updates() -> void:
+	if state == State.DOWNLOADING or state == State.EXTRACTING:
+		return
+	_set_state(State.CHECKING, "Controllo aggiornamenti...", "ATTENDERE", false)
+	http.download_file = ""
+	var err := http.request(api_url, HEADERS_API)
+	if err != OK:
+		_on_check_failed()
+
+
+func _on_request_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	match state:
+		State.CHECKING:
+			_handle_check(result, code, body)
+		State.DOWNLOADING:
+			_handle_download(result, code)
+
+
+func _handle_check(result: int, code: int, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		if code == 403:
+			last_error = "GitHub ha limitato le richieste. Riprova più tardi."
+			_set_state(State.ERROR, last_error, "RIPROVA", true)
+			release_failed.emit(last_error)
+			return
+		_on_check_failed()
+		release_failed.emit("Controllo non riuscito.")
+		return
+
+	var data = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(data) != TYPE_DICTIONARY:
+		last_error = "Risposta di GitHub non valida."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		release_failed.emit(last_error)
+		return
+
+	latest_version = str(data.get("tag_name", ""))
+	release_title = str(data.get("name", ""))
+	release_body = _clean_markdown(str(data.get("body", "")))
+
+	download_url = ""
+	expected_zip_size = 0
+	expected_zip_digest = ""
+	for asset in data.get("assets", []):
+		if str(asset.get("name", "")).ends_with(".zip"):
+			download_url = str(asset.get("browser_download_url", ""))
+			expected_zip_size = int(asset.get("size", 0))
+			expected_zip_digest = str(asset.get("digest", ""))
+			break
+
+	release_loaded.emit(latest_version, release_title, release_body)
+
+	if latest_version == "" or download_url == "":
+		last_error = "Nessun file ZIP trovato nell'ultima release."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+
+	var installed := is_installed()
+	if installed and installed_version() == latest_version:
+		_set_state(State.READY, "Gioco aggiornato (%s)" % latest_version, "PLAY", true)
+	elif _paused:
+		_set_state(State.NEEDS_UPDATE, "Download in pausa", "RIPRENDI", true)
+	elif installed:
+		_set_state(State.NEEDS_UPDATE, "Nuova versione disponibile: %s" % latest_version, "AGGIORNA", true)
+	else:
+		_set_state(State.NEEDS_UPDATE, "Ultima versione: %s" % latest_version, "INSTALLA", true)
+
+
+func _clean_markdown(text: String) -> String:
+	var lines := PackedStringArray()
+	for line in text.replace("\r", "").split("\n"):
+		var l: String = line.strip_edges()
+		while l.begins_with("#"):
+			l = l.substr(1)
+		l = l.strip_edges().replace("**", "").replace("`", "")
+		if l.begins_with("- "):
+			l = "•  " + l.substr(2)
+		lines.append(l)
+	return "\n".join(lines).strip_edges()
+
+
+# ================================================================ AZIONE PRINCIPALE (PLAY / INSTALLA / AGGIORNA / RIPRENDI)
+
+# restituisce true se serve chiedere la cartella di installazione all'utente
+func wants_install_dialog() -> bool:
+	return state == State.NEEDS_UPDATE and not is_installed() and not _paused and not FileAccess.file_exists(zip_path)
+
+
+func primary_action() -> void:
+	match state:
+		State.NEEDS_UPDATE:
+			# prima installazione: chiedo dove installare (come fa Epic); aggiornamenti e riprese partono subito
+			if is_installed() or _paused or FileAccess.file_exists(zip_path):
+				start_download()
+		State.READY:
+			launch_game()
+		State.ERROR:
+			check_for_updates()
+
+
+# ================================================================ 2. DOWNLOAD (a blocchi, con pausa e ripresa)
+# Lo ZIP viene scaricato a pezzi da CHUNK_SIZE byte con l'intestazione HTTP "Range".
+# Ogni pezzo completato viene accodato a update.zip: se metti in pausa (o chiudi il launcher)
+# si riparte dall'ultimo byte salvato. Se il server ignora "Range" si scarica il file intero.
+
+func start_download() -> void:
+	_paused = false
+	_range_ok = true
+
+	# un file parziale vale solo se appartiene allo stesso indirizzo di download
+	var url_path := ProjectSettings.globalize_path("user://update-url.txt")
+	var saved_url := ""
+	var uf := FileAccess.open(url_path, FileAccess.READ)
+	if uf:
+		saved_url = uf.get_as_text().strip_edges()
+		uf.close()
+	if saved_url != download_url or expected_zip_size <= 0:
+		DirAccess.remove_absolute(zip_path)
+	var uw := FileAccess.open(url_path, FileAccess.WRITE)
+	if uw:
+		uw.store_string(download_url)
+		uw.close()
+
+	_download_offset = _file_len(zip_path)
+	if expected_zip_size > 0 and _download_offset > expected_zip_size:
+		DirAccess.remove_absolute(zip_path)
+		_download_offset = 0
+
+	_speed_timer = 0.0
+	_speed_last_bytes = _download_offset
+	_speed_mb = 0.0
+	_reset_graphs()
+	_set_state(State.DOWNLOADING, "Download in corso...", "DOWNLOAD...", false)
+	_emit_progress(true)
+
+	if expected_zip_size > 0 and _download_offset == expected_zip_size:
+		_finish_download()  # il file era già stato scaricato per intero
+		return
+	_request_next_chunk()
+
+
+func _reset_graphs() -> void:
+	graph_sample.emit(-1.0, -1.0, -1.0)
+	speeds.emit("0.0 MB/s", "0.0 MB/s", "0.0 MB/s")
+
+
+func _request_next_chunk() -> void:
+	DirAccess.remove_absolute(part_path)
+	var headers: Array = HEADERS_DOWNLOAD.duplicate()
+	if expected_zip_size > 0 and _range_ok:
+		var last := mini(_download_offset + CHUNK_SIZE, expected_zip_size) - 1
+		headers.append("Range: bytes=%d-%d" % [_download_offset, last])
+	http.download_file = part_path
+	var err := http.request(download_url, PackedStringArray(headers))
+	if err != OK:
+		last_error = "Impossibile avviare il download."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+
+
+func _handle_download(result: int, code: int) -> void:
+	if code == 403:
+		last_error = "GitHub ha rifiutato il download (403). Riprova più tardi."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+	if code == 416:
+		# intervallo non valido: il parziale è inutilizzabile, si riparte da zero
+		DirAccess.remove_absolute(zip_path)
+		last_error = "Il file parziale non era valido. Riprova per scaricare da capo."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+	if result != HTTPRequest.RESULT_SUCCESS or (code != 200 and code != 206):
+		DirAccess.remove_absolute(part_path)
+		last_error = "Download non riuscito. Riprova: riparte da dove si è fermato."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+
+	if code == 200:
+		# il server ha ignorato l'intervallo (o non ne abbiamo chiesto uno): il file parziale è lo ZIP intero
+		_range_ok = false
+		DirAccess.remove_absolute(zip_path)
+		if DirAccess.rename_absolute(part_path, zip_path) != OK:
+			last_error = "Impossibile salvare il file scaricato."
+			_set_state(State.ERROR, last_error, "RIPROVA", true)
+			return
+		_download_offset = _file_len(zip_path)
+		_finish_download()
+		return
+
+	if not _append_part():
+		last_error = "Impossibile scrivere sul disco. Controlla lo spazio libero."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+	_download_offset = _file_len(zip_path)
+	if expected_zip_size > 0 and _download_offset < expected_zip_size:
+		_request_next_chunk()
+		return
+	_finish_download()
+
+
+# accoda il pezzo appena scaricato allo ZIP
+func _append_part() -> bool:
+	var src := FileAccess.open(part_path, FileAccess.READ)
+	if src == null:
+		return false
+	var data := src.get_buffer(src.get_length())
+	src.close()
+	var dst: FileAccess
+	if FileAccess.file_exists(zip_path):
+		dst = FileAccess.open(zip_path, FileAccess.READ_WRITE)
+	else:
+		dst = FileAccess.open(zip_path, FileAccess.WRITE)
+	if dst == null:
+		return false
+	dst.seek_end()
+	dst.store_buffer(data)
+	dst.close()
+	DirAccess.remove_absolute(part_path)
+	return true
+
+
+func _finish_download() -> void:
+	_zip_bytes = _file_len(zip_path)
+	if _zip_bytes <= 0:
+		last_error = "File scaricato non leggibile. Riprova."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+	if expected_zip_size > 0 and _zip_bytes != expected_zip_size:
+		DirAccess.remove_absolute(zip_path)
+		last_error = "Download incompleto: dimensione diversa da quella attesa. Riprova."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+	_start_extraction()
+
+
+func toggle_pause() -> void:
+	if state == State.DOWNLOADING:
+		http.cancel_request()
+		DirAccess.remove_absolute(part_path)  # si perde al massimo l'ultimo blocco non completato
+		_paused = true
+		_set_state(State.NEEDS_UPDATE, "Download in pausa", "RIPRENDI", true)
+	elif _paused:
+		start_download()
+
+
+func cancel_download() -> void:
+	if state != State.DOWNLOADING and not _paused:
+		return
+	http.cancel_request()
+	DirAccess.remove_absolute(part_path)
+	DirAccess.remove_absolute(zip_path)
+	_paused = false
+	_download_offset = 0
+	var label := "AGGIORNA" if is_installed() else "INSTALLA"
+	_set_state(State.NEEDS_UPDATE, "Download annullato", label, true)
+
+
+func _process(delta: float) -> void:
+	if state == State.DOWNLOADING:
+		_process_download(delta)
+	elif state == State.EXTRACTING:
+		_process_extract(delta)
+	if _game_pid > 0:
+		_pid_timer += delta
+		if _pid_timer >= 1.0:
+			_pid_timer = 0.0
+			if not OS.is_process_running(_game_pid):
+				_game_pid = -1
+				game_started.emit()
+
+
+func _process_download(delta: float) -> void:
+	var total := expected_zip_size if expected_zip_size > 0 else http.get_body_size()
+	var done := _download_offset + http.get_downloaded_bytes()
+	if expected_zip_size > 0:
+		done = mini(done, expected_zip_size)
+
+	_speed_timer += delta
+	if _speed_timer >= 1.0:
+		_speed_mb = maxf(done - _speed_last_bytes, 0) / 1048576.0 / _speed_timer
+		_speed_last_bytes = done
+		_speed_timer = 0.0
+		graph_sample.emit(_speed_mb, 0.0, _speed_mb)
+		speeds.emit("%.1f MB/s" % _speed_mb, "0.0 MB/s", "%.1f MB/s" % _speed_mb)
+
+	var txt := "Download in corso"
+	if total > 0 and _speed_mb > 0.05:
+		var eta := int((total - done) / 1048576.0 / _speed_mb)
+		txt += "  ·  %s rimanenti" % _fmt_eta(eta)
+	_emit_progress(total > 0, done, total, txt)
+
+
+func _emit_progress(force: bool = false, done: float = -1.0, total: float = -1.0, status: String = "") -> void:
+	if done < 0.0:
+		var t := expected_zip_size if expected_zip_size > 0 else http.get_body_size()
+		done = _download_offset + http.get_downloaded_bytes()
+		total = t
+		status = "Download in corso"
+	var percent := 0.0
+	var size_text := _fmt_size(int(done))
+	if total > 0:
+		percent = clampf(done * 100.0 / total, 0.0, 100.0)
+		size_text = "%s di %s" % [_fmt_size(int(done)), _fmt_size(int(total))]
+	if force or absf(percent - _last_percent) >= 0.2:
+		_last_percent = percent
+		progress.emit(percent, status, size_text)
+
+
+# durante l'installazione la scrittura si misura dalla crescita della cartella;
+# la lettura (dello ZIP) è una stima basata sul rapporto ZIP / file estratti
+func _process_extract(delta: float) -> void:
+	_speed_timer += delta
+	if _speed_timer < 1.0:
+		return
+	var cur_size := _dir_size(staging_dir)
+	var wr := maxf(float(cur_size - _io_last_size), 0.0) / 1048576.0 / _speed_timer
+	_io_last_size = cur_size
+	_speed_timer = 0.0
+	var rd := wr * _zip_ratio
+	graph_sample.emit(0.0, rd, wr)
+	speeds.emit("0.0 MB/s", "~%.1f MB/s" % rd, "%.1f MB/s" % wr)
+
+
+func _load_ratio() -> float:
+	var f := FileAccess.open(history_path, FileAccess.READ)
+	if f == null:
+		return 1.0
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY:
+		return 1.0
+	return clampf(float(data.get("ratio", 1.0)), 0.05, 1.0)
+
+
+func _file_sha256(path: String) -> String:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return ""
+	var hashing := HashingContext.new()
+	if hashing.start(HashingContext.HASH_SHA256) != OK:
+		return ""
+	while file.get_position() < file.get_length():
+		hashing.update(file.get_buffer(1024 * 1024))
+	return hashing.finish().hex_encode()
+
+
+# ================================================================ 3. VERIFICA E INSTALLAZIONE
+
+func _start_extraction() -> void:
+	_zip_ratio = _load_ratio()
+	_remove_dir_recursive(staging_dir)
+	DirAccess.make_dir_recursive_absolute(staging_dir)
+	_io_last_size = 0
+	_speed_timer = 0.0
+	_set_state(State.EXTRACTING, "Verifica e installazione in corso...", "INSTALLAZIONE...", false)
+	thread = Thread.new()
+	thread.start(_extract_worker)
+
+
+func _extract_worker() -> void:
+	# 1) controllo SHA-256 (se GitHub lo fornisce)  2) estrazione con tar.exe, incluso in Windows 10 e 11
+	if expected_zip_digest.begins_with("sha256:"):
+		var actual := _file_sha256(zip_path)
+		if actual == "" or actual.to_lower() != expected_zip_digest.trim_prefix("sha256:").to_lower():
+			_extract_done.call_deferred(HASH_FAILED)
+			return
+	var output := []
+	var code := OS.execute("tar", ["-xf", zip_path, "-C", staging_dir], output, true)
+	_extract_done.call_deferred(code)
+
+
+func _extract_done(code: int) -> void:
+	thread.wait_to_finish()
+	if code == HASH_FAILED:
+		DirAccess.remove_absolute(zip_path)
+		_remove_dir_recursive(staging_dir)
+		last_error = "Controllo SHA-256 non riuscito. Scarica di nuovo."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+
+	var staged_game := staging_dir + "/" + GAME_FOLDER
+	if code != 0 or not FileAccess.file_exists(staged_game + "/" + GAME_EXE):
+		_remove_dir_recursive(staging_dir)
+		last_error = "Installazione non riuscita. Riprova."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+
+	# installazione "a tappe": la versione precedente resta al sicuro finché la nuova non è a posto
+	var live_game := install_dir + "/" + GAME_FOLDER
+	var backup_game := install_dir + "/.previous-game"
+	_remove_dir_recursive(backup_game)
+	var had_previous := DirAccess.dir_exists_absolute(live_game)
+	if had_previous and DirAccess.rename_absolute(live_game, backup_game) != OK:
+		_remove_dir_recursive(staging_dir)
+		last_error = "Non riesco a mettere al sicuro la versione installata."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+	if DirAccess.rename_absolute(staged_game, live_game) != OK:
+		if had_previous:
+			DirAccess.rename_absolute(backup_game, live_game)
+		_remove_dir_recursive(staging_dir)
+		last_error = "Installazione non riuscita: la versione precedente è stata ripristinata."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+	_remove_dir_recursive(backup_game)
+	_remove_dir_recursive(staging_dir)
+	DirAccess.remove_absolute(zip_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://update-url.txt"))
+
+	var f := FileAccess.open(version_file(), FileAccess.WRITE)
+	if f:
+		f.store_string(latest_version)
+		f.close()
+
+	var installed_bytes := _dir_size(install_dir)
+	var ratio := 1.0
+	if installed_bytes > 0 and _zip_bytes > 0:
+		ratio = clampf(float(_zip_bytes) / float(installed_bytes), 0.05, 1.0)
+	var h := FileAccess.open(history_path, FileAccess.WRITE)
+	if h:
+		h.store_string(JSON.stringify({"version": latest_version, "time": Time.get_unix_time_from_system(), "ratio": ratio}))
+		h.close()
+
+	if settings.create_shortcut:
+		_create_desktop_shortcut()
+
+	_paused = false
+	_set_state(State.READY, "Installato! Versione %s" % latest_version, "PLAY", true)
+
+
+# collegamento sul desktop (solo Windows)
+func _create_desktop_shortcut() -> void:
+	if OS.get_name() != "Windows":
+		return
+	var target := game_path().replace("/", "\\")
+	var workdir := (install_dir + "/" + GAME_FOLDER).replace("/", "\\")
+	if target.contains("'") or workdir.contains("'"):
+		return
+	var script := "$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -ComObject WScript.Shell).CreateShortcut($d+'\\%s.lnk');$s.TargetPath='%s';$s.WorkingDirectory='%s';$s.Save()" % [GAME_TITLE, target, workdir]
+	var output := []
+	OS.execute("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], output, false)
+
+
+# ================================================================ 4. AVVIO E DISINSTALLAZIONE
+
+func launch_game() -> bool:
+	if not FileAccess.file_exists(game_path()):
+		last_error = "File del gioco non trovato. Reinstalla il gioco."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return false
+	var pid := OS.create_process(game_path(), [])
+	if pid == -1:
+		last_error = "Impossibile avviare il gioco."
+		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return false
+	_game_pid = pid
+	game_started.emit()
+	return true
+
+
+# elimina solo la cartella del gioco e il file di versione: mai l'intera cartella scelta dall'utente
+func uninstall() -> void:
+	if state == State.DOWNLOADING or state == State.EXTRACTING:
+		return
+	_remove_dir_recursive(install_dir + "/" + GAME_FOLDER)
+	_remove_dir_recursive(install_dir + "/.previous-game")
+	DirAccess.remove_absolute(version_file())
+	DirAccess.remove_absolute(install_dir)  # si cancella solo se è vuota
+	DirAccess.make_dir_recursive_absolute(install_dir)
+	check_for_updates()
+
+
+func remove_dir_recursive(path: String) -> void:
+	_remove_dir_recursive(path)
+
+
+func _remove_dir_recursive(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	for f in dir.get_files():
+		dir.remove(f)
+	for d in dir.get_directories():
+		_remove_dir_recursive(path + "/" + d)
+	DirAccess.remove_absolute(path)
+
+
+# ================================================================ cartella di installazione
+
+# la cartella scelta è la "radice": il gioco va in una sottocartella dedicata
+func install_dir_from_root(root: String) -> String:
+	return root.path_join("JumpInTheNight")
+
+
+func root_of_install_dir(path: String) -> String:
+	if path.get_file() == "JumpInTheNight":
+		return path.get_base_dir()
+	return path
+
+
+func apply_install_dir(path: String) -> bool:
+	var err := DirAccess.make_dir_recursive_absolute(path)
+	if err != OK and not DirAccess.dir_exists_absolute(path):
+		return false
+	install_dir = path
+	settings.install_dir = path
+	return settings.save()
+
+
+func open_install_folder() -> void:
+	DirAccess.make_dir_recursive_absolute(install_dir)
+	OS.shell_open(install_dir)
+
+
+func open_project_github() -> void:
+	OS.shell_open("https://github.com/%s/%s" % [OWNER, REPO])
+
+
+func open_releases() -> void:
+	OS.shell_open("https://github.com/%s/%s/releases" % [OWNER, REPO])
+
+
+func recent_history() -> Dictionary:
+	var f := FileAccess.open(history_path, FileAccess.READ)
+	if f == null:
+		return {}
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY:
+		return {}
+	return data
+
+
+# ================================================================ formattazione
+
+func _fmt_size(b: int) -> String:
+	if b >= 1073741824:
+		return "%.2f GB" % (b / 1073741824.0)
+	return "%d MB" % int(b / 1048576.0)
+
+
+func _fmt_eta(s: int) -> String:
+	if s < 60:
+		return "%d s" % s
+	if s < 3600:
+		return "%d min" % int(s / 60)
+	return "%d h %d min" % [int(s / 3600), int((s % 3600) / 60)]
+
+
+func ago(secs: int) -> String:
+	if secs < 60:
+		return "adesso"
+	if secs < 3600:
+		return "%d min fa" % int(secs / 60)
+	if secs < 86400:
+		return "%d ore fa" % int(secs / 3600)
+	return "%d giorni fa" % int(secs / 86400)

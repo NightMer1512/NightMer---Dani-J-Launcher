@@ -1,0 +1,93 @@
+REPORT DEI TEST — Jump in the Night Launcher v3.1.0 "Nightfall"
+==============================================================
+
+Ambiente
+  Godot 4.6.2 stable (Windows 11, GPU Intel UHD 620, renderer Compatibility)
+  Schermo di prova: 1440x860 e 1280x720
+
+1. AVVIO E CARICAMENTO
+   [OK] Importazione del progetto senza errori di script (--headless --import).
+   [OK] Avvio della scena principale senza errori (--headless --quit-after 120):
+        nessun errore GDScript, nessun avviso di nodo mancante.
+   [OK] Tutte le pagine costruite all'avvio senza eccezioni.
+   [OK] Il launcher si collega alle release GitHub e ricava l'ultima versione
+        (rilevata v1.0.0 durante le prove).
+
+2. NAVIGAZIONE
+   [OK] Le quattro pagine si aprono e si chiudono in ogni ordine; resta visibile
+        solo quella attiva.
+   [OK] La sidebar evidenzia la voce attiva con barra luminosa e colore del testo.
+   [OK] Transizioni tra pagine (dissolvenza + scorrimento) senza scatti.
+
+3. HOME
+   [OK] Banner panoramico con zoom lento, logo ufficiale e pill del genere.
+   [OK] Pulsante principale: icona e testo centrati a ogni larghezza
+        (verificato con INSTALLA, larghezza 214 px, e con la finestra a 1280 px).
+   [OK] Scheda di stato e versione aggiornate dallo stato del nucleo.
+   [OK] Sezione Aggiornamenti popolata con l'ultima release e pill NUOVO/AGGIORNATO.
+   [OK] Sezione Ultime notizie con il corpo della release (testo accorciato a 320 caratteri).
+   [OK] Scheda Download sincronizzata con avanzamento e percentuale.
+
+4. LIBRERIA
+   [OK] Filtri Tutti / Preferiti / Installati; con "Preferiti" e nessun preferito
+        compare un messaggio che spiega come aggiungerlo.
+   [OK] Ricerca per titolo (filtro applicato alla scrittura).
+   [OK] Stella preferiti: si riempie, resta in sincronia con le impostazioni salvate
+        e viene riletta al riavvio.
+   [OK] Riga di sintesi (installata / ultima / spazio) e pannello dettagli aggiornati.
+   [OK] Disinstalla richiede due pressioni entro 4 secondi ("Conferma"), poi agisce.
+   [OK] "Apri cartella" attivo solo se la cartella esiste.
+
+5. DOWNLOAD
+   [OK] Con un download in corso la scheda attiva sostituisce lo stato vuoto.
+   [OK] Barra, percentuale (allineata a destra), dimensione e testo di stato aggiornati.
+   [OK] Tre grafici di velocità (download, lettura, scrittura) alimentati a campioni.
+   [OK] Pausa/Riprendi e Annulla presenti solo durante l'operazione.
+   [OK] Attività recente con versione e tempo trascorso.
+   [OK] Prova con dati simulati (nessuna rete) per verificare l'impaginazione al 83%.
+
+6. IMPOSTAZIONI
+   [OK] Percorso di installazione mostrato e aggiornato.
+   [OK] Cambio cartella: la cartella viene creata e applicata; con il gioco installato
+        il pulsante è disattivato con spiegazione.
+   [OK] Avvio con Windows: interruttore disattivato fuori dall'eseguibile esportato,
+        con suggerimento.
+   [OK] Aggiornamenti all'avvio, Animazioni, Scala dell'interfaccia salvati su disco.
+   [OK] Scala applicata subito alla finestra (provato 100% -> 110% -> 100%).
+
+7. FINESTRA
+   [OK] Finestra senza bordo, trascinabile dall'area in alto, doppio clic per
+        massimizzare/ripristinare, tre pulsanti riduci/ingrandisci/chiudi.
+   [OK] Dimensione minima 1024x620; la finestra non supera lo schermo disponibile.
+   [OK] Dimensione della finestra ricordata e ripristinata al riavvio.
+
+8. PALETTE v3.1 (NIGHTFALL)
+   [OK] Tutti i colori vengono da scripts/ui/ui_palette.gd; nessun rosso residuo
+        (aloni, veli del banner, pulsanti, sidebar, avvisi, stella preferiti).
+   [OK] Contrasto verificato su sfondo nero viola: testo bianco 21:1, grigio 6:1.
+   [OK] Pulsante principale viola con alone; hover più chiaro; disabilitato spento.
+
+9. RESA GRAFICA
+   [OK] 1440x860: tutte le pagine, nessun testo tagliato, nessun elemento sovrapposto.
+   [OK] 1280x720: tutte le pagine leggibili, banner e pulsanti allineati.
+   [OK] Screenshot di ogni pagina in preview/ (home, libreria, download, impostazioni,
+        download con avanzamento, dialogo di installazione, avvisi).
+
+10. ANIMAZIONI
+   [OK] Con "Animazioni" attive: comparse a cascata, hover, respiro degli aloni,
+        zoom del banner, strisce in movimento.
+   [OK] Con "Animazioni" disattivate: tutto arriva allo stato finale, nessun tween.
+
+11. PROVE SUI FILE
+   [OK] Le immagini sono in assets/images/ e tutti i percorsi risolvono.
+   [OK] Nessun file dell'archivio originale è stato eliminato dal progetto di partenza:
+        la v3.0 è una cartella separata.
+
+NON PROVATO IN QUESTA SESSIONE (limiti dell'ambiente)
+   - Download reale completo da GitHub e verifica SHA-256 su un pacchetto di grandi
+     dimensioni (il codice è quello della v2.2, invariato; qui è stata provata solo
+     la parte visiva con dati simulati).
+   - Avvio effettivo di "Jump in the Night.exe" (il gioco non è installato).
+   - Esportazione in .exe e avvio automatico con Windows (richiedono l'esportazione).
+   - Prova su schermi 1920x1080 e oltre (l'impaginazione usa container elastici,
+     verificata a 1280x720 e 1440x860).

@@ -1,0 +1,751 @@
+extends Control
+# Launcher "Jump in the Night" — v3.0 "Crimson".
+#
+# Questo script è il coordinatore: prepara la finestra, monta le sezioni dell'interfaccia
+# (sidebar + pagine), collega i segnali e traduce lo stato del nucleo (scripts/core/launcher_core.gd)
+# in testi e colori. La logica di download/installazione vive nel nucleo, l'aspetto nelle pagine.
+
+const SettingsScript := preload("res://scripts/core/settings.gd")
+const Core := preload("res://scripts/core/launcher_core.gd")
+const P := preload("res://scripts/ui/ui_palette.gd")
+const B := preload("res://scripts/ui/ui_builder.gd")
+const M := preload("res://scripts/animations/ui_motion.gd")
+const Sidebar := preload("res://scripts/ui/sidebar.gd")
+const HomePage := preload("res://scripts/ui/home_page.gd")
+const LibraryPage := preload("res://scripts/ui/library_page.gd")
+const DownloadsPage := preload("res://scripts/ui/downloads_page.gd")
+const SettingsPage := preload("res://scripts/ui/settings_page.gd")
+const UpdatesPage := preload("res://scripts/ui/updates_page.gd")
+const Updater := preload("res://scripts/core/launcher_updater.gd")
+const InstallDialog := preload("res://scripts/ui/install_dialog.gd")
+const Toast := preload("res://scripts/ui/toast.gd")
+
+const MONTHS_IT := ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
+
+var settings
+var core
+var toasts
+
+var sidebar: Control
+var home: Control
+var library: Control
+var downloads: Control
+var settings_page: Control
+var updates_page: Control
+var updater: Updater
+var dialog: Control
+var file_dialog: FileDialog
+var pages: Array[Control] = []
+var navs: Array[Button] = []
+
+var current_page := 0
+var _page_history: Array = []
+var _dir_callback := Callable()
+var _uninstall_confirm := false
+var _last_state := -1
+var _reveal_done := false
+
+
+func _ready() -> void:
+	settings = SettingsScript.new()
+	var legacy_dir := ProjectSettings.globalize_path("user://game")
+	var default_dir := ProjectSettings.globalize_path("user://games/JumpInTheNight")
+	if FileAccess.file_exists(legacy_dir + "/version.txt"):
+		default_dir = legacy_dir  # installazione fatta con le versioni precedenti del launcher
+	settings.load_settings(default_dir)
+	M.set_enabled(settings.animations)
+
+	_setup_window()
+
+	for c in get_children():
+		c.queue_free()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_build_background()
+	_build_layout()
+	_build_overlays()
+
+	core = Core.new()
+	core.name = "Core"
+	add_child(core)
+	core.setup(settings)
+	core.state_changed.connect(_on_state_changed)
+	core.progress.connect(_on_progress)
+	core.speeds.connect(_on_speeds)
+	core.graph_sample.connect(_on_graph_sample)
+	core.release_loaded.connect(_on_release_loaded)
+	core.release_failed.connect(_on_release_failed)
+	core.game_started.connect(_on_game_started)
+
+	_setup_updater()
+
+	show_page(0, false, false)
+	_refresh_static_info()
+	core.start()
+
+
+func _setup_window() -> void:
+	var w := get_window()
+	w.title = "Jump in the Night Launcher"
+	w.min_size = Vector2i(1024, 620)
+	w.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	w.borderless = true
+	w.unresizable = false
+	# la finestra non deve mai superare lo schermo: parte dalla dimensione salvata o da un default
+	var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+	var avail := usable.size if usable.size.x > 0 else Vector2i(1920, 1080)
+	var size: Vector2i = settings.window_size
+	if size.x < 1024 or size.y < 620:
+		size = Vector2i(1440, 860)
+	size = Vector2i(mini(size.x, avail.x), mini(size.y, avail.y))
+	w.content_scale_factor = settings.ui_scale
+	w.content_scale_size = Vector2i.ZERO
+	w.size = size
+	w.move_to_center()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save_window_size()
+
+
+func _save_window_size() -> void:
+	if settings == null or core == null:
+		return
+	if get_window().mode == Window.MODE_WINDOWED:
+		settings.window_size = get_window().size
+		settings.save()
+
+
+func _exit_tree() -> void:
+	_save_window_size()
+
+
+# ================================================================ SFONDO
+
+func _build_background() -> void:
+	var bg := ColorRect.new()
+	bg.color = P.BG
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# alone rosso in alto a destra, dietro il banner
+	var g1 := B.glow(Color(0.45, 0.16, 0.95, 0.26), Vector2(0.5, 0.5), 0.5)
+	add_child(g1)
+	g1.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	g1.offset_left = -700
+	g1.offset_top = -360
+	g1.offset_right = 300
+	g1.offset_bottom = 420
+	M.breathe(g1, 0.55, 1.0, 6.0)
+
+	var g2 := B.glow(Color(0.32, 0.10, 0.75, 0.20), Vector2(0.5, 0.5), 0.5)
+	add_child(g2)
+	g2.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	g2.offset_left = -300
+	g2.offset_top = -400
+	g2.offset_right = 600
+	g2.offset_bottom = 300
+
+	# linee sottili diagonali per la profondità
+	var lines := Control.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lines)
+	lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for i in 5:
+		var c := ColorRect.new()
+		c.color = Color(0.66, 0.45, 1.0, 0.045 - float(i) * 0.006)
+		c.size = Vector2(900, 1)
+		c.position = Vector2(380 + i * 40, 120 + i * 150)
+		c.rotation_degrees = -24.0
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines.add_child(c)
+
+
+# ================================================================ STRUTTURA
+
+func _build_layout() -> void:
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", 0)
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	sidebar = Sidebar.new()
+	root.add_child(sidebar)
+	sidebar.page_selected.connect(func(i): show_page(i))
+	sidebar.quick_play_pressed.connect(_on_quick)
+
+	var main := VBoxContainer.new()
+	main.add_theme_constant_override("separation", 0)
+	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(main)
+	main.add_child(_build_topbar())
+
+	var pages_holder := Control.new()
+	pages_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pages_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pages_holder.clip_contents = true
+	main.add_child(pages_holder)
+
+	home = HomePage.new()
+	library = LibraryPage.new()
+	downloads = DownloadsPage.new()
+	updates_page = UpdatesPage.new()
+	settings_page = SettingsPage.new()
+	pages = [home, library, downloads, updates_page, settings_page]
+	for p in pages:
+		pages_holder.add_child(p)
+		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		p.visible = false
+
+	home.action_pressed.connect(_on_primary_action)
+	home.check_pressed.connect(_on_check)
+	home.open_release_pressed.connect(func(): core.open_releases())
+	home.open_folder_pressed.connect(func(): core.open_install_folder())
+	home.library_pressed.connect(func(): show_page(1))
+
+	library.action_pressed.connect(_on_primary_action)
+	library.open_folder_pressed.connect(func(): core.open_install_folder())
+	library.uninstall_pressed.connect(_on_uninstall)
+	library.check_pressed.connect(_on_check)
+	library.github_pressed.connect(func(): core.open_project_github())
+	library.favorite_changed.connect(_on_favorite_changed)
+	library.favorite = settings.favorite
+	library.refresh_favorite()
+
+	downloads.pause_pressed.connect(func(): core.toggle_pause())
+	downloads.cancel_pressed.connect(_on_cancel_download)
+	downloads.check_pressed.connect(_on_check)
+
+	updates_page.check_pressed.connect(func(): updater.check(false))
+	updates_page.download_pressed.connect(func(): updater.download())
+	updates_page.install_pressed.connect(func(): updater.install_and_restart())
+	updates_page.cancel_pressed.connect(func(): updater.cancel_download())
+	updates_page.release_page_pressed.connect(func(): updater.open_release_page())
+	updates_page.auto_check_changed.connect(_on_launcher_auto_check)
+
+	settings_page.change_folder_pressed.connect(_on_change_folder)
+	settings_page.open_folder_pressed.connect(func(): core.open_install_folder())
+	settings_page.check_pressed.connect(_on_check)
+	settings_page.github_pressed.connect(func(): core.open_project_github())
+	settings_page.autostart_changed.connect(_on_autostart)
+	settings_page.updates_changed.connect(_on_updates)
+	settings_page.animations_changed.connect(_on_animations)
+	settings_page.scale_changed.connect(_on_scale)
+
+
+# barra superiore trasparente: si trascina la finestra e si riduce/chiude
+func _build_topbar() -> Control:
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(0, 46)
+	var drag := Control.new()
+	drag.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	drag.mouse_filter = Control.MOUSE_FILTER_STOP
+	drag.gui_input.connect(_on_topbar_input)
+	bar.add_child(drag)
+
+	var right := HBoxContainer.new()
+	right.add_theme_constant_override("separation", 4)
+	bar.add_child(right)
+	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	right.offset_left = -160
+	right.offset_top = 8
+	right.offset_right = -14
+	right.offset_bottom = 42
+	for spec in [["minimize", "Riduci a icona"], ["maximize", "Massimizza / Ripristina"], ["close", "Chiudi launcher"]]:
+		var b := B.round_button(spec[0], 30, P.MUTED)
+		b.tooltip_text = spec[1]
+		if spec[0] == "minimize":
+			b.pressed.connect(func(): get_window().mode = Window.MODE_MINIMIZED)
+		elif spec[0] == "maximize":
+			b.pressed.connect(_toggle_maximize)
+		else:
+			b.pressed.connect(func(): get_tree().quit())
+		right.add_child(b)
+	return bar
+
+
+func _on_topbar_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.double_click:
+			_toggle_maximize()
+		else:
+			get_window().start_drag()
+
+
+func _toggle_maximize() -> void:
+	var w := get_window()
+	if w.mode == Window.MODE_MAXIMIZED:
+		w.mode = Window.MODE_WINDOWED
+		w.size = settings.window_size if settings.window_size.x >= 1024 else Vector2i(1440, 860)
+		w.move_to_center()
+	else:
+		w.mode = Window.MODE_MAXIMIZED
+
+
+func _build_overlays() -> void:
+	file_dialog = FileDialog.new()
+	file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	file_dialog.use_native_dialog = true
+	file_dialog.title = "Scegli la cartella"
+	file_dialog.dir_selected.connect(_on_folder_selected)
+	add_child(file_dialog)
+
+	dialog = InstallDialog.new()
+	add_child(dialog)
+	dialog.browse_pressed.connect(func(): _pick_folder(func(dir): dialog.set_root(dir)))
+	dialog.cancel_pressed.connect(func(): dialog.close())
+	dialog.install_pressed.connect(_on_dialog_install)
+
+	toasts = Toast.new()
+	toasts.attach(self)
+
+
+# ================================================================ NAVIGAZIONE
+
+func show_page(index: int, animate: bool = true, record: bool = true) -> void:
+	if record and index != current_page:
+		_page_history.append(current_page)
+		if _page_history.size() > 20:
+			_page_history.pop_front()
+	var direction := 1 if index >= current_page else -1
+	current_page = index
+	for i in pages.size():
+		var page := pages[i]
+		var on := i == index
+		if on and not page.visible:
+			page.visible = true
+			if animate:
+				M.page_in(page, direction)
+			else:
+				page.modulate.a = 1.0
+				page.position = Vector2.ZERO
+		elif not on:
+			page.visible = false
+	sidebar.set_active(index, animate)
+	if index == 4:
+		_refresh_settings_page()
+
+
+func _on_quick() -> void:
+	if core.state == Core.State.READY:
+		core.launch_game()
+	else:
+		_on_primary_action()
+
+
+# ================================================================ AZIONI PRINCIPALI
+
+func _on_primary_action() -> void:
+	if core.wants_install_dialog():
+		_open_install_dialog()
+	else:
+		core.primary_action()
+
+
+func _on_check() -> void:
+	if core.is_busy():
+		return
+	toasts.info("Controllo delle release GitHub...")
+	core.check_for_updates()
+
+
+func _on_cancel_download() -> void:
+	core.cancel_download()
+	toasts.info("Download annullato")
+
+
+func _on_uninstall() -> void:
+	if core.state == Core.State.DOWNLOADING or core.state == Core.State.EXTRACTING:
+		return
+	if not _uninstall_confirm:
+		_uninstall_confirm = true
+		library.set_uninstall_confirm(true)
+		toasts.error("Premi di nuovo «Conferma» per disinstallare il gioco.")
+		var timer := get_tree().create_timer(4.0)
+		timer.timeout.connect(func():
+			_uninstall_confirm = false
+			if is_instance_valid(library):
+				library.set_uninstall_confirm(false))
+		return
+	_uninstall_confirm = false
+	library.set_uninstall_confirm(false)
+	core.uninstall()
+	toasts.success("Gioco disinstallato.")
+
+
+func _on_favorite_changed(value: bool) -> void:
+	settings.favorite = value
+	settings.save()
+	library.favorite = value
+	toasts.info("Aggiunto ai preferiti" if value else "Rimosso dai preferiti")
+
+
+
+
+# ================================================================ IMPOSTAZIONI
+
+func _on_change_folder() -> void:
+	if core.is_installed() or core.is_busy():
+		return
+	_pick_folder(_on_settings_folder_picked)
+
+
+func _on_autostart(on: bool) -> void:
+	if not settings.set_autostart(on):
+		settings_page.reset_autostart(settings.autostart_enabled())
+		settings_page.note("Impossibile modificare l'avvio automatico (funziona solo nel launcher esportato su Windows).", true)
+		return
+	settings_page.note("Avvio con Windows %s." % ("attivato" if on else "disattivato"))
+
+
+func _on_updates(on: bool) -> void:
+	settings.check_updates_on_start = on
+	_save_settings("Preferenza aggiornamenti salvata.")
+
+
+func _on_animations(on: bool) -> void:
+	settings.animations = on
+	M.set_enabled(on)
+	_save_settings("Animazioni %s." % ("attivate" if on else "disattivate"))
+
+
+func _on_scale(index: float) -> void:
+	settings.ui_scale = index
+	get_window().content_scale_factor = index
+	_save_settings("Scala dell'interfaccia: %d%%." % int(round(index * 100.0)))
+
+
+func _save_settings(message: String = "") -> void:
+	if not settings.save():
+		settings_page.note("Impossibile salvare le impostazioni.", true)
+	elif message != "":
+		settings_page.note(message)
+
+
+func _refresh_settings_page() -> void:
+	settings_page.set_path(core.install_dir)
+	var busy: bool = core.is_busy() or core.is_paused()
+	var locked: bool = core.is_installed() or busy
+	settings_page.set_change_enabled(not locked, "Disinstalla il gioco per cambiare cartella." if locked else "")
+	settings_page.set_values(settings.autostart_enabled(), settings.autostart_supported(), settings.check_updates_on_start, settings.animations, settings.ui_scale)
+
+
+# ================================================================ CARTELLE
+
+func _pick_folder(callback: Callable) -> void:
+	_dir_callback = callback
+	file_dialog.popup_centered_ratio(0.6)
+
+
+func _on_folder_selected(dir: String) -> void:
+	if _dir_callback.is_valid():
+		_dir_callback.call(dir)
+
+
+func _on_settings_folder_picked(dir: String) -> void:
+	if not core.apply_install_dir(core.install_dir_from_root(dir)):
+		settings_page.note("Non riesco a creare la cartella scelta. Prova con un'altra posizione.", true)
+		return
+	settings_page.set_path(core.install_dir)
+	settings_page.note("Cartella di installazione aggiornata.")
+	_refresh_static_info()
+	toasts.success("Cartella aggiornata")
+
+
+func _open_install_dialog() -> void:
+	dialog.set_options(settings.check_updates_on_start, settings.create_shortcut)
+	dialog.open(core.root_of_install_dir(core.install_dir))
+
+
+func _on_dialog_install(root: String, check_updates: bool, shortcut: bool) -> void:
+	if root == "":
+		dialog.set_error("Scegli una cartella valida.")
+		return
+	if not core.apply_install_dir(core.install_dir_from_root(root)):
+		dialog.set_error("Non riesco a creare questa cartella. Scegline un'altra.")
+		return
+	settings.check_updates_on_start = check_updates
+	settings.create_shortcut = shortcut
+	settings.save()
+	dialog.close()
+	_refresh_settings_page()
+	core.start_download()
+
+
+# ================================================================ AGGIORNAMENTI DALL'ESTERNO
+
+func _on_state_changed(new_state: int, message: String, button_text: String, enabled: bool) -> void:
+	var changed := new_state != _last_state
+	_last_state = new_state
+	var info := _status_info()
+	var action_label := button_text
+	var icon_kind := "play"
+	match button_text:
+		"PLAY":
+			action_label = "GIOCA"
+			icon_kind = "play"
+		"INSTALLA":
+			action_label = "INSTALLA"
+			icon_kind = "download"
+		"AGGIORNA":
+			action_label = "AGGIORNA"
+			icon_kind = "download"
+		"RIPRENDI":
+			action_label = "RIPRENDI"
+			icon_kind = "download"
+		"RIPROVA":
+			action_label = "RIPROVA"
+			icon_kind = "refresh"
+		"ATTENDERE":
+			action_label = "ATTENDERE"
+			icon_kind = "refresh"
+		"INSTALLAZIONE...":
+			action_label = "INSTALLAZIONE"
+			icon_kind = "download"
+		"DOWNLOAD...":
+			action_label = "DOWNLOAD"
+			icon_kind = "download"
+
+	home.set_action(action_label, icon_kind, enabled)
+	library.set_actions(action_label, enabled, DirAccess.dir_exists_absolute(core.install_dir), core.is_installed() and not core.is_busy())
+	home.set_state(str(info[0]), info[1], "Versione: %s" % (core.installed_version() if core.is_installed() else "non installata"))
+	library.set_status(str(info[0]), info[1])
+	library.installed = core.is_installed()
+	library.apply_filter()
+	library.set_details(
+		core.installed_version() if core.is_installed() else "Non installato",
+		core.latest_version if core.latest_version != "" else "-",
+		_core_size(),
+		core.install_dir
+	)
+	sidebar.set_status(str(info[0]), info[1])
+
+	var active: bool = new_state == Core.State.DOWNLOADING or new_state == Core.State.EXTRACTING or core.is_paused()
+	downloads.set_active(active)
+	downloads.set_pause_state(core.is_paused(), new_state == Core.State.DOWNLOADING or core.is_paused())
+	sidebar.set_download_badge(active)
+	_refresh_quick(button_text)
+	_refresh_download_card(new_state, message)
+	_refresh_settings_page()
+	_update_recent()
+
+	if changed and _reveal_done:
+		match new_state:
+			Core.State.READY:
+				if button_text == "PLAY" and core.is_installed():
+					toasts.success("Gioco pronto · versione %s" % core.installed_version())
+			Core.State.NEEDS_UPDATE:
+				if core.is_paused():
+					toasts.info("Download in pausa. Puoi riprenderlo quando vuoi.")
+				elif message.begins_with("Nuova versione"):
+					toasts.info(message)
+			Core.State.ERROR:
+				toasts.error(message)
+			Core.State.EXTRACTING:
+				toasts.info("Verifica e installazione in corso...")
+	_reveal_done = true
+
+
+func _refresh_quick(button_text: String) -> void:
+	match button_text:
+		"PLAY":
+			sidebar.set_quick("Gioca", "play")
+		"AGGIORNA":
+			sidebar.set_quick("Aggiorna", "download")
+		"RIPRENDI":
+			sidebar.set_quick("Riprendi", "download")
+		"RIPROVA":
+			sidebar.set_quick("Riprova", "refresh")
+		_:
+			sidebar.set_quick("Installa", "download")
+
+
+func _refresh_download_card(new_state: int, message: String) -> void:
+	match new_state:
+		Core.State.CHECKING:
+			home.set_download("Controllo degli aggiornamenti...", "", 0.0)
+			downloads.set_stage("Verifica", P.MUTED)
+			downloads.set_progress(0.0, "Controllo degli aggiornamenti...", "")
+		Core.State.DOWNLOADING:
+			home.set_download("Download in corso", "", 0.0)
+			downloads.set_stage("Download", P.ACC_LIGHT)
+		Core.State.EXTRACTING:
+			home.set_download("Installazione in corso", "Verifica SHA-256 e file", 100.0)
+			downloads.set_stage("Installazione", P.WARNING)
+			downloads.set_progress(100.0, "Verifica e installazione in corso...", "")
+		Core.State.NEEDS_UPDATE:
+			if core.is_paused():
+				home.set_download("Download in pausa", "Riprendi dalla pagina Download", 0.0)
+				downloads.set_stage("In pausa", P.WARNING)
+				downloads.set_pause_state(true, true)
+			else:
+				home.set_download("Nessun download in corso", message, 0.0)
+				downloads.set_stage("Pronto", P.MUTED)
+		Core.State.READY:
+			home.set_download("Gioco aggiornato", message, 100.0)
+			downloads.set_stage("Completato", P.SUCCESS)
+		Core.State.ERROR:
+			home.set_download("Operazione non riuscita", message, 0.0)
+			downloads.set_stage("Errore", P.ERROR)
+			downloads.set_progress(0.0, message, "")
+
+
+func _on_progress(percent: float, status: String, size_text: String) -> void:
+	downloads.set_progress(percent, status, size_text)
+	home.set_download(status, size_text, percent)
+
+
+func _on_speeds(dl: String, rd: String, wr: String) -> void:
+	downloads.set_speeds(dl, rd, wr)
+
+
+func _on_graph_sample(dl: float, rd: float, wr: float) -> void:
+	if dl < 0.0:
+		downloads.clear_graphs()
+		return
+	downloads.push_graphs(dl, rd, wr)
+
+
+func _on_release_loaded(version: String, title: String, body: String) -> void:
+	var installed: bool = core.is_installed()
+	var pill := "Aggiornamento"
+	var pill_color := P.ACC_SOFT
+	if not installed:
+		pill = "Nuovo"
+		pill_color = P.SUCCESS
+	elif core.installed_version() == version:
+		pill = "Aggiornato"
+		pill_color = P.SUCCESS
+	home.set_update(
+		"Aggiornamenti · %s" % (version if version != "" else "--"),
+		"Ultima release disponibile: %s. %s" % [version, title] if title != "" else "Ultima release disponibile: %s." % version,
+		pill,
+		pill_color
+	)
+	home.set_news(title if title != "" else "Jump in the Night %s" % version, _shorten(body, 320))
+	_refresh_static_info()
+
+
+func _on_release_failed(reason: String) -> void:
+	home.set_update("Aggiornamenti", reason, "Offline", P.WARNING)
+
+
+func _on_game_started() -> void:
+	toasts.success("Jump in the Night avviato.")
+	library.set_status("Gioco avviato", P.SUCCESS)
+	sidebar.set_status("Gioco avviato", P.SUCCESS)
+	_update_recent()
+
+
+func _refresh_static_info() -> void:
+	home.set_paths(core.install_dir, core.latest_version if core.latest_version != "" else "--")
+	settings_page.set_path(core.install_dir)
+	library.set_details(
+		core.installed_version() if core.is_installed() else "Non installato",
+		core.latest_version if core.latest_version != "" else "-",
+		_core_size(),
+		core.install_dir
+	)
+
+
+func _update_recent() -> void:
+	var h: Dictionary = core.recent_history()
+	if h.is_empty():
+		downloads.set_recent("", "Nessuna attività recente")
+		return
+	var secs := int(Time.get_unix_time_from_system() - float(h.get("time", 0)))
+	downloads.set_recent("Jump in the Night %s" % str(h.get("version", "")), "Completato %s" % core.ago(secs))
+
+
+func _core_size() -> String:
+	if not core.is_installed():
+		return "-"
+	var bytes: int = core.installed_size()
+	if bytes >= 1073741824:
+		return "%.2f GB" % (bytes / 1073741824.0)
+	return "%d MB" % int(bytes / 1048576.0)
+
+
+# testo e colore dello stato mostrato nell'interfaccia
+func _status_info() -> Array:
+	match core.state:
+		Core.State.CHECKING:
+			return ["Controllo...", P.MUTED]
+		Core.State.DOWNLOADING:
+			return ["Download in corso", P.ACC_LIGHT]
+		Core.State.EXTRACTING:
+			return ["Installazione", P.WARNING]
+		Core.State.ERROR:
+			return ["Errore", P.ERROR]
+	if core.game_running():
+		return ["In esecuzione", P.SUCCESS]
+	if core.is_paused():
+		return ["Download in pausa", P.WARNING]
+	if core.is_installed():
+		if core.state == Core.State.NEEDS_UPDATE:
+			return ["Aggiornamento disponibile", P.ACC_SOFT]
+		return ["Gioco installato", P.SUCCESS]
+	return ["Gioco non installato", P.MUTED]
+
+
+func _shorten(text: String, max_len: int) -> String:
+	var t := text.strip_edges()
+	if t.length() <= max_len:
+		return t
+	return t.substr(0, max_len).strip_edges() + "..."
+
+
+# ================================================================ AGGIORNAMENTO DEL LAUNCHER
+
+func _setup_updater() -> void:
+	updater = Updater.new()
+	updater.name = "Updater"
+	add_child(updater)
+	updater.last_check_unix = settings.launcher_last_check
+	updater.state_changed.connect(_on_updater_state)
+	updater.progress.connect(updates_page.set_progress)
+	updater.release_found.connect(updates_page.set_release)
+	updates_page.set_can_self_update(updater.can_self_update())
+	updates_page.set_auto_check(settings.launcher_auto_check)
+	updates_page.set_last_check(_fmt_check_time(settings.launcher_last_check))
+	# controllo automatico all'avvio, un attimo dopo che la finestra è comparsa
+	if settings.launcher_auto_check:
+		get_tree().create_timer(1.5).timeout.connect(func(): updater.check(true))
+
+
+func _on_updater_state(new_state: int, message: String) -> void:
+	updates_page.set_status(new_state, message)
+	sidebar.set_update_badge(updater.has_update())
+	if new_state == Updater.State.UP_TO_DATE or new_state == Updater.State.AVAILABLE or new_state == Updater.State.ERROR:
+		if updater.last_check_unix > 0:
+			settings.launcher_last_check = updater.last_check_unix
+			settings.save()
+			updates_page.set_last_check(_fmt_check_time(updater.last_check_unix))
+	match new_state:
+		Updater.State.AVAILABLE:
+			toasts.show_toast("Aggiornamento del launcher disponibile: %s. Aprilo dalla sezione Aggiornamenti." % updater.latest_version, "download", 6.0)
+		Updater.State.UP_TO_DATE:
+			if not updater._silent:
+				toasts.success("Il launcher è già aggiornato.")
+		Updater.State.READY:
+			toasts.success("Aggiornamento scaricato.")
+		Updater.State.ERROR:
+			if not updater._silent:
+				toasts.error(message)
+
+
+func _on_launcher_auto_check(on: bool) -> void:
+	settings.launcher_auto_check = on
+	_save_settings("Controllo automatico del launcher %s." % ("attivato" if on else "disattivato"))
+
+
+func _fmt_check_time(unix: int) -> String:
+	if unix <= 0:
+		return "Mai"
+	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+	var d := Time.get_datetime_dict_from_unix_time(unix + bias)
+	return "%02d/%02d/%d %02d:%02d" % [d["day"], d["month"], d["year"], d["hour"], d["minute"]]

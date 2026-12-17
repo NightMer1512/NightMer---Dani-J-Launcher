@@ -1,0 +1,12 @@
+JUMP IN THE NIGHT LAUNCHER - v1.8.0
+
+RESTYLING FEDELE AL CONCEPT APPROVATO
+- Rimossa la barra superiore con ricerca/profilo: la Home parte direttamente dal banner.
+- Sidebar semplificata: marchio NJ, Home, Libreria, Download, Impostazioni e versione.
+- Banner gameplay ampio con logo ufficiale, descrizione e pulsante GIOCA.
+- Badge di installazione e versione posizionato in basso a destra sul banner.
+- Pannelli inferiori con proporzioni Notizie 2/3 e Download 1/3.
+- Rimosse le diciture NightMer e GitHub dalla parte superiore e il nome dello studio dalla sidebar.
+- Mantenute le pagine e la logica di installazione, download, aggiornamento, verifica e avvio.
+
+NOTA: GitHub resta configurato internamente come sorgente degli aggiornamenti; non viene mostrato come collegamento nell'interfaccia Home.

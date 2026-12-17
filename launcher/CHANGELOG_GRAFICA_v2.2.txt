@@ -1,0 +1,3 @@
+JUMP IN THE NIGHT LAUNCHER — v2.2.0
+
+Home e sidebar ricostruite sulle coordinate esatte del mockup (1672x941): posizioni, dimensioni, testi, pannelli, badge, controlli finestra, pulsanti inclinati. Immagini originali del gioco (hero.jpg, logo.png, card, icone) mantenute.

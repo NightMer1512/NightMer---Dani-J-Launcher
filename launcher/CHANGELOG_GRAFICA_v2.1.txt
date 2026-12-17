@@ -1,0 +1,9 @@
+JUMP IN THE NIGHT LAUNCHER — v2.1.0
+
+Interfaccia ricreata come da mockup:
+- Controlli finestra flottanti in alto a destra (senza barra)
+- Sidebar con bordo luminoso e voce attiva a pillola viola
+- Hero con screenshot originale (hero.jpg) + tinta viola, logo originale piu grande, GIOCA con angoli asimmetrici
+- Badge installazione con cerchio verde
+- Ultime Notizie con Vedi tutte e data; Download con icona e pulsante Controlla Aggiornamenti
+- Logica (GitHub, download, hash, installazione) invariata

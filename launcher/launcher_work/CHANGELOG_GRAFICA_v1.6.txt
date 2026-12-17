@@ -1,0 +1,15 @@
+JUMP IN THE NIGHT LAUNCHER — RESTYLING GRAFICO v1.6
+
+Modifiche incluse:
+- Palette aggiornata: nero profondo, viola elettrico e lavanda.
+- Pannelli e schede con bordi piu' sottili e ombre leggere.
+- Sidebar leggermente piu' compatta, con separatore del marchio e voce selezionata evidenziata.
+- Barra superiore con indicatore NIGHTMER e collegamento GitHub.
+- Titoli delle schede con piccolo accento verticale viola.
+- Banner Home leggermente piu' ampio e rifinito.
+
+Le funzioni preesistenti di download, pausa/ripresa, verifica SHA-256,
+installazione, aggiornamento GitHub, impostazioni e avvio del gioco sono
+state lasciate invariate.
+
+Aprire la cartella come progetto Godot 4 tramite project.godot.

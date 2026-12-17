@@ -1,0 +1,10 @@
+JUMP IN THE NIGHT LAUNCHER — v3.0.0 "Blue Glass"
+
+Interfaccia ricreata da zero con la grafica del video (dashboard CRM), con il blu al posto del verde:
+- Barra laterale tonda a icone, con marchio NJ e voce attiva a cerchio bianco
+- Pannello centrale chiaro con carte morbide e bordi sottili
+- Intestazione con saluto, riepilogo in 4 carte, scorciatoie
+- Banner con screenshot originale, logo ufficiale e stato installazione
+- Scheda Download con anello di avanzamento
+- Libreria, Download e Impostazioni con la stessa palette chiara/blu
+La logica (GitHub, download, hash, installazione) e invariata.

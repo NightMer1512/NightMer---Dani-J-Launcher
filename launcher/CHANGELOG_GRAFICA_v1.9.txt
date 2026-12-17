@@ -1,0 +1,14 @@
+JUMP IN THE NIGHT LAUNCHER - v1.9.0
+
+RESTYLING SULLA BASE DEL CONCEPT APPROVATO
+- Aggiunta barra finestra minimale con minimizza, massimizza/ripristina e chiudi.
+- Finestra senza barra titolo standard, trascinabile dalla fascia superiore.
+- Sidebar leggermente più ampia, logo NJ più grande e voci di navigazione più ariose.
+- Banner Home più alto e flessibile, con logo e pulsante GIOCA più grandi.
+- Badge installazione più leggibile.
+- Pannelli Ultime Notizie e Download più ampi e proporzionati.
+- Mantenuti i flussi e i servizi già presenti: installazione, download a blocchi,
+  pausa/ripresa, verifica SHA-256, aggiornamento GitHub, preferiti e avvio del gioco.
+
+GitHub rimane soltanto come sorgente tecnica degli aggiornamenti e non viene mostrato
+come collegamento nell'interfaccia.

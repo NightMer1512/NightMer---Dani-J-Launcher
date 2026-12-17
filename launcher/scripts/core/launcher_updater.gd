@@ -1,0 +1,352 @@
+extends Node
+# Aggiornamento del LAUNCHER (non del gioco) tramite le release di un repository GitHub.
+#
+# Come funziona
+#   1. All'avvio (se attivo nelle impostazioni) chiama check(): legge l'ultima release
+#      pubblicata nel repository e confronta il tag (es. v3.2.0) con VERSION.
+#   2. Se c'è una versione più nuova avvisa l'interfaccia (segnale `state_changed`).
+#   3. download() scarica l'asset della release (.exe oppure .zip) in user://launcher_update/.
+#   4. install() scrive un piccolo script .bat, chiude il launcher, sostituisce i file
+#      e riapre il launcher aggiornato. Funziona solo sul launcher esportato per Windows.
+#
+# Come pubblicare un aggiornamento
+#   - Crea una release su GitHub nel repository indicato qui sotto.
+#   - Il TAG deve essere la versione, es. "v3.2.0" (più alta di VERSION).
+#   - Allega alla release il launcher esportato: un file .exe oppure uno .zip
+#     (lo zip può contenere anche il file .pck). Il testo della release diventa
+#     "Novità" nella schermata Aggiornamenti.
+
+signal state_changed(state: int, message: String)
+signal progress(percent: float, text: String)
+signal release_found(version: String, notes: String, date_text: String, size_text: String)
+
+# ---- CONFIGURAZIONE: repository GitHub che contiene le release del launcher
+const OWNER := "NightMer1512"
+const REPO := "JITN-Launcher"            # <-- cambia con il nome del tuo repository del launcher
+const VERSION := "3.1.0"                 # versione di questo launcher: aggiornala a ogni build
+
+const WORK_DIR := "user://launcher_update"
+const HEADERS := ["User-Agent: JumpInTheNightLauncher", "Accept: application/vnd.github+json"]
+const HEADERS_DL := ["User-Agent: JumpInTheNightLauncher"]
+
+enum State { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, READY, ERROR }
+
+var state: State = State.IDLE
+var latest_version := ""
+var release_notes := ""
+var release_url := ""
+var release_date := ""
+var asset_name := ""
+var asset_url := ""
+var asset_size := 0
+var last_error := ""
+var last_check_unix := 0
+
+var _http: HTTPRequest
+var _dl: HTTPRequest
+var _silent := false
+var _file_path := ""
+var _speed_t := 0.0
+var _speed_bytes := 0
+var _speed := 0.0
+
+
+func _ready() -> void:
+	_http = HTTPRequest.new()
+	_http.timeout = 15.0
+	add_child(_http)
+	_http.request_completed.connect(_on_check_done)
+	_dl = HTTPRequest.new()
+	_dl.use_threads = true
+	_dl.timeout = 0.0
+	add_child(_dl)
+	_dl.request_completed.connect(_on_download_done)
+	set_process(false)
+
+
+func api_url() -> String:
+	return "https://api.github.com/repos/%s/%s/releases/latest" % [OWNER, REPO]
+
+
+func repo_name() -> String:
+	return "%s/%s" % [OWNER, REPO]
+
+
+# l'installazione automatica richiede il launcher esportato su Windows
+func can_self_update() -> bool:
+	return OS.get_name() == "Windows" and not OS.has_feature("editor")
+
+
+func is_busy() -> bool:
+	return state == State.CHECKING or state == State.DOWNLOADING
+
+
+func has_update() -> bool:
+	return state == State.AVAILABLE or state == State.DOWNLOADING or state == State.READY
+
+
+# ================================================================ CONTROLLO
+
+# silent = true: controllo automatico all'avvio (nessun errore rumoroso se sei offline)
+func check(silent: bool = false) -> void:
+	if is_busy():
+		return
+	_silent = silent
+	last_error = ""
+	_set_state(State.CHECKING, "Controllo aggiornamenti su GitHub...")
+	var err := _http.request(api_url(), HEADERS)
+	if err != OK:
+		_fail("Impossibile contattare GitHub (errore %d)." % err)
+
+
+func _on_check_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+	last_check_unix = int(Time.get_unix_time_from_system())
+	if result != HTTPRequest.RESULT_SUCCESS:
+		_fail("Connessione a GitHub non riuscita. Controlla la rete.")
+		return
+	if code == 404:
+		_fail("Nessuna release trovata in %s. Pubblica una release con il tag della versione." % repo_name())
+		return
+	if code == 403 or code == 429:
+		_fail("GitHub ha limitato le richieste. Riprova più tardi.")
+		return
+	if code != 200:
+		_fail("GitHub ha risposto con il codice %d." % code)
+		return
+	var data = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(data) != TYPE_DICTIONARY:
+		_fail("Risposta di GitHub non valida.")
+		return
+	latest_version = str(data.get("tag_name", "")).strip_edges()
+	release_url = str(data.get("html_url", ""))
+	release_notes = _clean_markdown(str(data.get("body", "")))
+	release_date = _fmt_date(str(data.get("published_at", "")))
+	_pick_asset(data.get("assets", []))
+	if latest_version == "":
+		_fail("La release non ha un tag di versione.")
+		return
+	if is_newer(latest_version, VERSION):
+		_set_state(State.AVAILABLE, "È disponibile la versione %s." % latest_version)
+		release_found.emit(latest_version, release_notes, release_date, _fmt_size(asset_size))
+	else:
+		_set_state(State.UP_TO_DATE, "Il launcher è aggiornato.")
+		release_found.emit(latest_version, release_notes, release_date, _fmt_size(asset_size))
+
+
+func _pick_asset(assets) -> void:
+	asset_name = ""
+	asset_url = ""
+	asset_size = 0
+	if typeof(assets) != TYPE_ARRAY:
+		return
+	var best = null
+	var best_score := -1
+	for a in assets:
+		if typeof(a) != TYPE_DICTIONARY:
+			continue
+		var n := str(a.get("name", "")).to_lower()
+		var score := -1
+		if n.ends_with(".exe"):
+			score = 3
+		elif n.ends_with(".zip"):
+			score = 2
+		if score >= 0 and ("launcher" in n or "jitn" in n or "nightmer" in n):
+			score += 1
+		if score > best_score:
+			best_score = score
+			best = a
+	if best != null:
+		asset_name = str(best.get("name", ""))
+		asset_url = str(best.get("browser_download_url", ""))
+		asset_size = int(best.get("size", 0))
+
+
+# ================================================================ DOWNLOAD
+
+func download() -> void:
+	if state != State.AVAILABLE and state != State.ERROR:
+		return
+	if asset_url == "":
+		_fail("La release non contiene un file .exe o .zip da scaricare.")
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(WORK_DIR))
+	_file_path = ProjectSettings.globalize_path(WORK_DIR).path_join(asset_name)
+	if FileAccess.file_exists(_file_path):
+		DirAccess.remove_absolute(_file_path)
+	_dl.download_file = _file_path
+	var err := _dl.request(asset_url, HEADERS_DL)
+	if err != OK:
+		_fail("Download non avviato (errore %d)." % err)
+		return
+	_speed_t = 0.0
+	_speed_bytes = 0
+	_speed = 0.0
+	_set_state(State.DOWNLOADING, "Download di %s..." % asset_name)
+	set_process(true)
+
+
+func cancel_download() -> void:
+	if state != State.DOWNLOADING:
+		return
+	_dl.cancel_request()
+	set_process(false)
+	if FileAccess.file_exists(_file_path):
+		DirAccess.remove_absolute(_file_path)
+	_set_state(State.AVAILABLE, "Download annullato.")
+
+
+func _process(delta: float) -> void:
+	if state != State.DOWNLOADING:
+		return
+	var got := _dl.get_downloaded_bytes()
+	var total := _dl.get_body_size()
+	if total <= 0:
+		total = asset_size
+	_speed_t += delta
+	if _speed_t >= 0.5:
+		_speed = float(got - _speed_bytes) / _speed_t
+		_speed_bytes = got
+		_speed_t = 0.0
+	var pct := 0.0
+	if total > 0:
+		pct = clampf(float(got) / float(total) * 100.0, 0.0, 100.0)
+	progress.emit(pct, "%s di %s · %s/s" % [_fmt_size(got), _fmt_size(total), _fmt_size(int(_speed))])
+
+
+func _on_download_done(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
+	set_process(false)
+	if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300:
+		_fail("Download non riuscito (codice %d)." % code)
+		return
+	var got := _file_len(_file_path)
+	if asset_size > 0 and got != asset_size:
+		_fail("Il file scaricato è incompleto (%s su %s)." % [_fmt_size(got), _fmt_size(asset_size)])
+		return
+	progress.emit(100.0, "%s scaricati" % _fmt_size(got))
+	_set_state(State.READY, "Aggiornamento scaricato. Riavvia il launcher per installarlo.")
+
+
+# ================================================================ INSTALLAZIONE
+
+# scrive uno script che aspetta la chiusura del launcher, copia i file nuovi e riapre il launcher
+func install_and_restart() -> bool:
+	if state != State.READY or not can_self_update():
+		return false
+	var work := ProjectSettings.globalize_path(WORK_DIR).replace("/", "\\")
+	var exe := OS.get_executable_path().replace("/", "\\")
+	var exe_dir := exe.get_base_dir()
+	var src := _file_path.replace("/", "\\")
+	var bat := work.path_join("apply_update.bat").replace("/", "\\")
+	var lines := PackedStringArray(["@echo off", "setlocal", "set TRIES=0", "timeout /t 2 /nobreak >nul"])
+	if asset_name.to_lower().ends_with(".exe"):
+		lines.append(":copy")
+		lines.append("copy /y \"%s\" \"%s\" >nul 2>&1" % [src, exe])
+		lines.append("if errorlevel 1 (")
+		lines.append("  set /a TRIES+=1")
+		lines.append("  if %TRIES% GEQ 15 goto fail")
+		lines.append("  timeout /t 1 /nobreak >nul")
+		lines.append("  goto copy")
+		lines.append(")")
+	else:
+		var stage := work.path_join("stage").replace("/", "\\")
+		lines.append("if exist \"%s\" rmdir /s /q \"%s\"" % [stage, stage])
+		lines.append("powershell -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -Force -LiteralPath '%s' -DestinationPath '%s'\"" % [src, stage])
+		lines.append(":copy")
+		lines.append("xcopy /y /e /i \"%s\\*\" \"%s\\\" >nul 2>&1" % [stage, exe_dir])
+		lines.append("if errorlevel 1 (")
+		lines.append("  set /a TRIES+=1")
+		lines.append("  if %TRIES% GEQ 15 goto fail")
+		lines.append("  timeout /t 1 /nobreak >nul")
+		lines.append("  goto copy")
+		lines.append(")")
+	lines.append("start \"\" \"%s\"" % exe)
+	lines.append("goto end")
+	lines.append(":fail")
+	lines.append("start \"\" \"%s\"" % exe)
+	lines.append(":end")
+	lines.append("(goto) 2>nul & del \"%~f0\"")
+	var f := FileAccess.open(bat, FileAccess.WRITE)
+	if f == null:
+		_fail("Impossibile preparare lo script di aggiornamento.")
+		return false
+	f.store_string("\r\n".join(lines) + "\r\n")
+	f.close()
+	OS.create_process("cmd.exe", ["/c", bat])
+	get_tree().quit()
+	return true
+
+
+func open_release_page() -> void:
+	var url := release_url if release_url != "" else "https://github.com/%s/%s/releases" % [OWNER, REPO]
+	OS.shell_open(url)
+
+
+# ================================================================ UTILITÀ
+
+func _set_state(s: State, message: String) -> void:
+	state = s
+	state_changed.emit(int(s), message)
+
+
+func _fail(message: String) -> void:
+	last_error = message
+	_set_state(State.ERROR, message)
+
+
+# confronta versioni tipo "v3.2.0" / "3.10.1" numero per numero
+static func is_newer(candidate: String, current: String) -> bool:
+	var a := _parts(candidate)
+	var b := _parts(current)
+	for i in maxi(a.size(), b.size()):
+		var x: int = a[i] if i < a.size() else 0
+		var y: int = b[i] if i < b.size() else 0
+		if x != y:
+			return x > y
+	return false
+
+
+static func _parts(v: String) -> Array:
+	var clean := v.strip_edges().trim_prefix("v").trim_prefix("V")
+	clean = clean.split("-")[0].split("+")[0]
+	var out: Array = []
+	for p in clean.split("."):
+		out.append(int(p))
+	return out
+
+
+static func _clean_markdown(text: String) -> String:
+	var out := PackedStringArray()
+	for raw in text.replace("\r", "").split("\n"):
+		var line := raw.strip_edges()
+		while line.begins_with("#"):
+			line = line.substr(1)
+		line = line.strip_edges().replace("**", "").replace("__", "").replace("`", "")
+		if line.begins_with("- ") or line.begins_with("* "):
+			line = "• " + line.substr(2)
+		out.append(line)
+	return "\n".join(out).strip_edges()
+
+
+static func _fmt_date(iso: String) -> String:
+	if iso.length() < 10:
+		return ""
+	var months := ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
+	var m := clampi(int(iso.substr(5, 2)), 1, 12)
+	return "%d %s %s" % [int(iso.substr(8, 2)), months[m - 1], iso.substr(0, 4)]
+
+
+static func _fmt_size(b: int) -> String:
+	if b <= 0:
+		return "-"
+	if b >= 1024 * 1024:
+		return "%.1f MB" % (float(b) / 1048576.0)
+	return "%d KB" % int(ceil(float(b) / 1024.0))
+
+
+static func _file_len(path: String) -> int:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return 0
+	var n := f.get_length()
+	f.close()
+	return n
