@@ -44,9 +44,11 @@ var _dir_callback := Callable()
 var _uninstall_confirm := false
 var _last_state := -1
 var _reveal_done := false
+var _playtime_save_accum := 0.0
 
 
 func _ready() -> void:
+	set_process(true)
 	settings = SettingsScript.new()
 	var legacy_dir := ProjectSettings.globalize_path("user://game")
 	var default_dir := ProjectSettings.globalize_path("user://games/JumpInTheNight")
@@ -102,6 +104,19 @@ func _setup_window() -> void:
 	w.content_scale_size = Vector2i.ZERO
 	w.size = size
 	w.move_to_center()
+
+
+func _process(delta: float) -> void:
+	if core == null or settings == null:
+		return
+	if core.game_running():
+		_playtime_save_accum += delta
+		if _playtime_save_accum >= 1.0:
+			var whole_seconds := int(_playtime_save_accum)
+			settings.total_play_seconds += whole_seconds
+			_playtime_save_accum -= float(whole_seconds)
+			settings.save()
+			library.set_play_statistics(settings.total_play_seconds, settings.last_game_launch)
 
 
 func _notification(what: int) -> void:
@@ -232,6 +247,7 @@ func _build_layout() -> void:
 	settings_page.github_pressed.connect(func(): core.open_project_github())
 	settings_page.autostart_changed.connect(_on_autostart)
 	settings_page.updates_changed.connect(_on_updates)
+	settings_page.close_on_launch_changed.connect(_on_close_on_launch)
 	settings_page.animations_changed.connect(_on_animations)
 	settings_page.scale_changed.connect(_on_scale)
 
@@ -407,6 +423,11 @@ func _on_updates(on: bool) -> void:
 	_save_settings("Preferenza aggiornamenti salvata.")
 
 
+func _on_close_on_launch(on: bool) -> void:
+	settings.close_on_game_start = on
+	_save_settings("Il launcher %s all'avvio del gioco." % ("si chiuderà" if on else "resterà aperto"))
+
+
 func _on_animations(on: bool) -> void:
 	settings.animations = on
 	M.set_enabled(on)
@@ -431,7 +452,7 @@ func _refresh_settings_page() -> void:
 	var busy: bool = core.is_busy() or core.is_paused()
 	var locked: bool = core.is_installed() or busy
 	settings_page.set_change_enabled(not locked, "Disinstalla il gioco per cambiare cartella." if locked else "")
-	settings_page.set_values(settings.autostart_enabled(), settings.autostart_supported(), settings.check_updates_on_start, settings.animations, settings.ui_scale)
+	settings_page.set_values(settings.autostart_enabled(), settings.autostart_supported(), settings.check_updates_on_start, settings.animations, settings.ui_scale, settings.close_on_game_start)
 
 
 # ================================================================ CARTELLE
@@ -635,13 +656,19 @@ func _on_release_failed(reason: String) -> void:
 
 
 func _on_game_started() -> void:
+	settings.last_game_launch = int(Time.get_unix_time_from_system())
+	settings.save()
+	library.set_play_statistics(settings.total_play_seconds, settings.last_game_launch)
 	toasts.success("Jump in the Night avviato.")
 	library.set_status("Gioco avviato", P.SUCCESS)
 	sidebar.set_status("Gioco avviato", P.SUCCESS)
 	_update_recent()
+	if settings.close_on_game_start:
+		get_tree().create_timer(0.35).timeout.connect(func(): get_tree().quit())
 
 
 func _refresh_static_info() -> void:
+	library.set_play_statistics(settings.total_play_seconds, settings.last_game_launch)
 	home.set_paths(core.install_dir, core.latest_version if core.latest_version != "" else "--")
 	settings_page.set_path(core.install_dir)
 	library.set_details(

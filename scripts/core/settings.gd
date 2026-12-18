@@ -18,6 +18,9 @@ var favorite := false
 var window_size := Vector2i.ZERO
 var launcher_auto_check := true      # controlla gli aggiornamenti del launcher a ogni avvio
 var launcher_last_check := 0         # data dell'ultimo controllo (secondi unix)
+var close_on_game_start := false
+var total_play_seconds := 0
+var last_game_launch := 0
 
 
 func load_settings(default_install_dir: String) -> void:
@@ -34,6 +37,9 @@ func load_settings(default_install_dir: String) -> void:
 	window_size = cfg.get_value("window", "size", Vector2i.ZERO)
 	launcher_auto_check = bool(cfg.get_value("launcher", "auto_check", true))
 	launcher_last_check = int(cfg.get_value("launcher", "last_check", 0))
+	close_on_game_start = bool(cfg.get_value("general", "close_on_game_start", false))
+	total_play_seconds = maxi(0, int(cfg.get_value("library", "total_play_seconds", 0)))
+	last_game_launch = maxi(0, int(cfg.get_value("library", "last_game_launch", 0)))
 	if install_dir.strip_edges() == "":
 		install_dir = default_install_dir
 
@@ -43,9 +49,12 @@ func save() -> bool:
 	cfg.set_value("general", "install_dir", install_dir)
 	cfg.set_value("general", "check_updates_on_start", check_updates_on_start)
 	cfg.set_value("general", "create_shortcut", create_shortcut)
+	cfg.set_value("general", "close_on_game_start", close_on_game_start)
 	cfg.set_value("graphics", "animations", animations)
 	cfg.set_value("graphics", "ui_scale", ui_scale)
 	cfg.set_value("library", "favorite", favorite)
+	cfg.set_value("library", "total_play_seconds", total_play_seconds)
+	cfg.set_value("library", "last_game_launch", last_game_launch)
 	cfg.set_value("window", "size", window_size)
 	cfg.set_value("launcher", "auto_check", launcher_auto_check)
 	cfg.set_value("launcher", "last_check", launcher_last_check)

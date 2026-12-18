@@ -18,6 +18,7 @@ signal check_pressed()
 signal github_pressed()
 signal autostart_changed(on: bool)
 signal updates_changed(on: bool)
+signal close_on_launch_changed(on: bool)
 signal animations_changed(on: bool)
 signal scale_changed(value: float)
 
@@ -35,6 +36,7 @@ var _note: Label
 var _change: Button
 var _autostart: Button
 var _updates: Button
+var _close_on_launch: Button
 var _anim: Button
 var _scale: OptionButton
 var _reveal_items: Array[Control] = []
@@ -104,6 +106,8 @@ func _build() -> void:
 	# --- sistema
 	var sys := _card("Sistema", "settings", left)
 	_autostart = _toggle_row(sys, "Avvia il launcher con Windows", "Apre il launcher all'accensione del PC.", func(on): autostart_changed.emit(on))
+	sys.add_child(B.hline())
+	_close_on_launch = _toggle_row(sys, "Chiudi il launcher quando avvii il gioco", "Chiude questa finestra dopo aver avviato correttamente il gioco.", func(on): close_on_launch_changed.emit(on))
 	sys.add_child(B.hline())
 	_updates = _toggle_row(sys, "Controlla gli aggiornamenti all'avvio", "Cerca una nuova versione ogni volta che apri il launcher.", func(on): updates_changed.emit(on))
 	sys.add_child(B.hline())
@@ -225,7 +229,7 @@ func set_change_enabled(on: bool, tip: String = "") -> void:
 	_change.tooltip_text = tip
 
 
-func set_values(autostart: bool, autostart_supported: bool, updates: bool, animations: bool, scale_value: float) -> void:
+func set_values(autostart: bool, autostart_supported: bool, updates: bool, animations: bool, scale_value: float, close_on_launch: bool = false) -> void:
 	_autostart.set_pressed_no_signal(autostart)
 	B._apply_switch_style(_autostart, autostart)
 	_autostart.disabled = not autostart_supported
@@ -233,6 +237,8 @@ func set_values(autostart: bool, autostart_supported: bool, updates: bool, anima
 		_autostart.tooltip_text = "Funziona nel launcher esportato su Windows."
 	_updates.set_pressed_no_signal(updates)
 	B._apply_switch_style(_updates, updates)
+	_close_on_launch.set_pressed_no_signal(close_on_launch)
+	B._apply_switch_style(_close_on_launch, close_on_launch)
 	_anim.set_pressed_no_signal(animations)
 	B._apply_switch_style(_anim, animations)
 	var idx := 1

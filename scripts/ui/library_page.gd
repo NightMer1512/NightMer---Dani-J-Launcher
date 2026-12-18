@@ -50,6 +50,8 @@ var _open_folder: Button
 var _fact_installed: Label
 var _fact_latest: Label
 var _fact_size: Label
+var _playtime_label: Label
+var _last_launch_label: Label
 var _empty_hint: Label
 var _reveal_items: Array[Control] = []
 
@@ -378,6 +380,9 @@ func _build_details() -> Control:
 	_detail(v, "Genere", "Parkour 3D")
 	_detail(v, "Piattaforma", "Windows")
 	_detail(v, "Motore", "Godot 4")
+	v.add_child(B.hline())
+	_playtime_label = _detail(v, "Tempo di gioco", "0 h 0 min")
+	_last_launch_label = _detail(v, "Ultimo avvio", "Mai")
 
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -504,6 +509,20 @@ func set_details(installed_version: String, latest: String, size: String, path: 
 		_fact_installed.text = installed_version
 		_fact_latest.text = latest
 		_fact_size.text = size
+
+
+func set_play_statistics(total_seconds: int, last_launch_unix: int) -> void:
+	if _playtime_label == null:
+		return
+	var hours := int(total_seconds / 3600)
+	var minutes := int((total_seconds % 3600) / 60)
+	_playtime_label.text = "%d h %02d min" % [hours, minutes]
+	if last_launch_unix <= 0:
+		_last_launch_label.text = "Mai"
+	else:
+		var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+		var dt := Time.get_datetime_dict_from_unix_time(last_launch_unix + bias)
+		_last_launch_label.text = "%02d/%02d/%04d · %02d:%02d" % [dt.day, dt.month, dt.year, dt.hour, dt.minute]
 
 
 func set_actions(action_text: String, action_enabled: bool, can_open: bool, can_uninstall: bool) -> void:

@@ -1,0 +1,17 @@
+JUMP IN THE NIGHT LAUNCHER — v3.1.5
+
+NOVITÀ
+- La pagina Aggiornamenti mostra le note della Release GitHub (testo pubblicato nella descrizione della Release).
+- Nella Libreria sono disponibili il tempo di gioco totale e la data/ora dell’ultimo avvio.
+- Le statistiche di gioco vengono salvate nelle impostazioni locali del launcher.
+- Aggiunta l’opzione “Chiudi il launcher quando avvii il gioco”.
+
+IMPOSTAZIONI E COMPATIBILITÀ
+- La scelta della cartella di installazione è disponibile nelle Impostazioni (quando il gioco non è installato e non ci sono operazioni in corso).
+- L’avvio automatico con Windows e il controllo aggiornamenti all’apertura restano disponibili.
+- Repository degli aggiornamenti del launcher: NightMer1512/NightMer---Dani-J-Launcher.
+- Versione launcher aggiornata a 3.1.5.
+
+NOTE
+- Il tempo di gioco viene conteggiato mentre il launcher rimane aperto e rileva il processo del gioco. Se si attiva “Chiudi il launcher quando avvii il gioco”, il conteggio si interrompe alla chiusura del launcher. Per un conteggio anche a launcher chiuso servirebbe integrare il tracciamento direttamente nel gioco o in un processo di supporto.
+- Il progetto è stato aggiornato a livello di codice; l’esportazione e il test finale su Windows devono essere eseguiti con Godot 4.6.2.
