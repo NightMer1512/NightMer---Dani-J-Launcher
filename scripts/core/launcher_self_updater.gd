@@ -143,7 +143,7 @@ try {
     }
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     if ($needsAdmin -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        $argLine = '-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -WaitPid ' + $WaitPid + ' -InstallDir "' + $InstallDir + '" -ZipPath "' + $ZipPath + '" -ExeName "' + $ExeName + '"'
+		$argLine = '-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -WaitPid ' + $WaitPid + ' -InstallDir "' + $InstallDir + '" -ZipPath "' + $ZipPath + '" -ExeName "' + $ExeName + '"'
         Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argLine
         exit 0
     }

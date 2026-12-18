@@ -81,20 +81,22 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 0)
 
 	# ---- marchio
-	var brand := B.hbox(14)
+	var brand := B.hbox(12)
 	brand.alignment = BoxContainer.ALIGNMENT_CENTER
-	var brand_margin := B.margin(14, 26, 14, 10)
+	var brand_margin := B.margin(12, 26, 12, 10)
 	brand_margin.add_child(brand)
 	col.add_child(brand_margin)
 
 	var mark_holder := Control.new()
-	mark_holder.custom_minimum_size = Vector2(52, 52)
+	mark_holder.custom_minimum_size = Vector2(68, 48)
 	var mark_glow := B.glow(Color(0.62, 0.30, 1.0, 0.60), Vector2(0.5, 0.5), 0.5)
-	mark_glow.position = Vector2(-10, -10)
-	mark_glow.size = Vector2(72, 72)
+	mark_glow.position = Vector2(-12, -14)
+	mark_glow.size = Vector2(92, 76)
 	mark_holder.add_child(mark_glow)
 	var mark := B.texture("res://assets/images/launcher_mark.png", false)
-	mark.size = Vector2(52, 52)
+	mark.size = Vector2(68, 48)
+	# filtro lineare con mipmap: il logo ridotto resta liscio, senza pixel o scalettature
+	mark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mark_holder.add_child(mark)
 	mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	brand.add_child(mark_holder)
@@ -103,11 +105,11 @@ func _build() -> void:
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
 	texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var t1 := B.label("NightMer - Dani J", 12, P.TEXT, true)
+	var t1 := B.label("NightMer - Dani J", 15, P.TEXT, true)
 	var f := B.display()
 	if f != null:
 		t1.add_theme_font_override("font", f)
-	var t2 := B.label("Game Studio", 12, P.ACC_LIGHT, true)
+	var t2 := B.label("Game Studio", 14, P.ACC_LIGHT, true)
 	if f != null:
 		t2.add_theme_font_override("font", f)
 	texts.add_child(t1)

@@ -529,6 +529,34 @@ static func round_button(kind: String, size: int, color: Color = P.TEXT_2) -> Bu
 	return b
 
 
+# pulsante della finestra (riduci / massimizza / chiudi): quadrato arrotondato, icona centrata
+static func window_button(kind: String, danger: bool = false) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(38, 30)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var hover_bg := Color("e5484d") if danger else Color(P.ACC_LIGHT, 0.22)
+	var press_bg := Color("b83a3e") if danger else Color(P.ACC, 0.38)
+	b.add_theme_stylebox_override("normal", box(Color(1, 1, 1, 0.05), 9))
+	b.add_theme_stylebox_override("hover", box(hover_bg, 9))
+	b.add_theme_stylebox_override("pressed", box(press_bg, 9))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var holder := CenterContainer.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(holder)
+	var ic := icon(kind, 14, P.TEXT_2, 1.8)
+	holder.add_child(ic)
+	var tint := func(c: Color) -> void:
+		for ln in ic.get_children():
+			if ln is Line2D:
+				ln.default_color = c
+	b.mouse_entered.connect(func(): tint.call(Color.WHITE))
+	b.mouse_exited.connect(func(): tint.call(P.TEXT_2))
+	return b
+
+
 # ---------------------------------------------------------------- campi e selettori
 
 static func style_line_edit(le: LineEdit, height: int = 42) -> void:

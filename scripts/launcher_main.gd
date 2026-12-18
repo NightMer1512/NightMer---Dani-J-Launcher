@@ -247,15 +247,15 @@ func _build_topbar() -> Control:
 	bar.add_child(drag)
 
 	var right := HBoxContainer.new()
-	right.add_theme_constant_override("separation", 4)
+	right.add_theme_constant_override("separation", 6)
 	bar.add_child(right)
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	right.offset_left = -160
-	right.offset_top = 8
+	right.offset_left = -170
+	right.offset_top = 10
 	right.offset_right = -14
-	right.offset_bottom = 42
+	right.offset_bottom = 40
 	for spec in [["minimize", "Riduci a icona"], ["maximize", "Massimizza / Ripristina"], ["close", "Chiudi launcher"]]:
-		var b := B.round_button(spec[0], 30, P.MUTED)
+		var b := B.window_button(spec[0], spec[0] == "close")
 		b.tooltip_text = spec[1]
 		if spec[0] == "minimize":
 			b.pressed.connect(func(): get_window().mode = Window.MODE_MINIMIZED)

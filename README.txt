@@ -1,4 +1,4 @@
-NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.1.0 "NIGHTFALL"
+NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.1.4 "NIGHTFALL"
 ===============================================
 
 Riprogettazione grafica completa del launcher. La logica di gioco (download a blocchi,
