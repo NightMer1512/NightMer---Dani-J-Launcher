@@ -22,7 +22,7 @@ signal release_found(version: String, notes: String, date_text: String, size_tex
 
 # ---- CONFIGURAZIONE: repository GitHub che contiene le release del launcher
 const OWNER := "NightMer1512"
-const REPO := "JITN-Launcher"            # <-- cambia con il nome del tuo repository del launcher
+const REPO := "NightMer---Dani-J-Launcher" # Repository ufficiale delle release del launcher
 const VERSION := "3.1.4"                 # versione di questo launcher: aggiornala a ogni build
 
 const WORK_DIR := "user://launcher_update"

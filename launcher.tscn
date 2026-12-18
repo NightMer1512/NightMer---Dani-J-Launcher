@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://nuyny7w78vrk"]
 
-[ext_resource type="Script" path="res://scripts/launcher_main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://2y5hbrtevc2r" path="res://scripts/launcher_main.gd" id="1_main"]
 
-[node name="Launcher" type="Control"]
+[node name="Launcher" type="Control" unique_id=1643820839]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
