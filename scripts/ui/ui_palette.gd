@@ -51,6 +51,23 @@ const RADIUS := 16
 const RADIUS_SM := 10
 const RADIUS_LG := 22
 
-const FONT_REGULAR := "res://assets/fonts/inter-700.woff"
-const FONT_BOLD := "res://assets/fonts/inter-800.woff"
-const FONT_DISPLAY := "res://assets/fonts/bahnschrift.ttf"
+# ---- font: Poppins in grassetto per tutto il launcher
+# Ogni ruolo ha la sua costante, cosi' si puo' cambiare un solo ruolo senza toccare il codice.
+const FONT_DIR := "res://assets/fonts/"
+const POPPINS_SEMI := FONT_DIR + "poppins-600.woff"
+const POPPINS_BOLD := FONT_DIR + "poppins-700.woff"
+const POPPINS_XBOLD := FONT_DIR + "poppins-800.woff"
+
+const FONT_REGULAR := POPPINS_SEMI      # testi, descrizioni, note
+const FONT_BOLD := POPPINS_BOLD         # etichette in evidenza, impostazioni, errori, tooltip
+const FONT_DISPLAY := POPPINS_XBOLD     # titoli di pagina
+const F_LOGO := POPPINS_XBOLD           # logo del launcher
+const F_LOADING := POPPINS_XBOLD        # schermata di caricamento
+const F_GAME := POPPINS_XBOLD           # nome del gioco
+const F_TITLE := POPPINS_BOLD           # titoli di sezione e aggiornamenti
+const F_MENU := POPPINS_BOLD            # menu laterale
+const F_BTN := POPPINS_XBOLD            # pulsanti principali
+const F_NUM_REG := POPPINS_SEMI         # date
+const F_NUM_MED := POPPINS_SEMI         # versione launcher, barra download
+const F_NUM_SEMI := POPPINS_BOLD        # versione gioco, tempo di gioco
+const F_NUM_BOLD := POPPINS_XBOLD       # percentuale download, statistiche

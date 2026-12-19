@@ -13,12 +13,14 @@ signal graph_sample(dl: float, rd: float, wr: float)
 signal release_loaded(version: String, title: String, body: String)
 signal release_failed(reason: String)
 signal game_started()
+signal news_loaded(releases: Array)
+signal news_failed(reason: String)
 
 const SettingsScript := preload("res://scripts/core/settings.gd")
 
 const OWNER := "NightMer1512"
 const REPO := "only-upProject"
-const LAUNCHER_VERSION := "3.1.5"
+const LAUNCHER_VERSION := "3.1.6"
 
 # ---- il gioco
 const GAME_TITLE := "Jump in the Night"
@@ -34,6 +36,15 @@ const HEADERS_DOWNLOAD := ["User-Agent: JumpInTheNightLauncher"]
 enum State { CHECKING, NEEDS_UPDATE, DOWNLOADING, EXTRACTING, READY, ERROR }
 
 var api_url := "https://api.github.com/repos/%s/%s/releases/latest" % [OWNER, REPO]
+
+# ---- notizie: tutte le release pubblicate su GitHub (una sezione per versione)
+const NEWS_CACHE := "user://news_cache.json"
+const NEWS_MIN_INTERVAL := 60                      # secondi minimi tra due richieste automatiche
+var news_url := "https://api.github.com/repos/%s/%s/releases?per_page=100" % [OWNER, REPO]
+var news_http: HTTPRequest
+var news_releases: Array = []
+var news_loading := false
+var news_last_fetch := 0
 
 # ---- stato
 var settings
@@ -80,6 +91,9 @@ func setup(cfg) -> void:
 	http = HTTPRequest.new()
 	add_child(http)
 	http.request_completed.connect(_on_request_completed)
+	news_http = HTTPRequest.new()
+	add_child(news_http)
+	news_http.request_completed.connect(_on_news_completed)
 	# le impostazioni cambiate dal launcher arrivano qui (require_confirmation) e vengono salvate
 	get_tree().root.files_dropped.connect(func(_files): pass)  # segnaposto: nessun effetto
 
@@ -252,6 +266,72 @@ func _clean_markdown(text: String) -> String:
 			l = "•  " + l.substr(2)
 		lines.append(l)
 	return "\n".join(lines).strip_edges()
+
+
+# ================================================================ NOTIZIE (tutte le release)
+# Ogni release GitHub è una sezione di notizie: il tag (v1.0.0, v2.0.0...) è il suo "percorso" e il
+# testo della release è il contenuto. Pubblicando una nuova release, la sezione compare da sola.
+
+# ultime notizie salvate sul disco: servono per mostrare qualcosa subito e anche offline
+func load_news_cache() -> Array:
+	var f := FileAccess.open(NEWS_CACHE, FileAccess.READ)
+	if f == null:
+		return []
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_ARRAY:
+		return []
+	news_releases = data
+	return news_releases
+
+
+func fetch_news(force: bool = false) -> void:
+	if news_loading:
+		return
+	var now := int(Time.get_unix_time_from_system())
+	if not force and news_last_fetch > 0 and now - news_last_fetch < NEWS_MIN_INTERVAL:
+		return
+	news_loading = true
+	var err := news_http.request(news_url, HEADERS_API)
+	if err != OK:
+		news_loading = false
+		news_failed.emit("Impossibile contattare GitHub.")
+
+
+func _on_news_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	news_loading = false
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		if code == 403:
+			news_failed.emit("GitHub ha limitato le richieste. Riprova più tardi.")
+		else:
+			news_failed.emit("Impossibile caricare le notizie (sei offline?).")
+		return
+	var data = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(data) != TYPE_ARRAY:
+		news_failed.emit("Risposta di GitHub non valida.")
+		return
+	var list: Array = []
+	for r in data:
+		if typeof(r) != TYPE_DICTIONARY or bool(r.get("draft", false)):
+			continue
+		var tag := str(r.get("tag_name", "")).strip_edges()
+		if tag == "":
+			continue
+		list.append({
+			"tag": tag,
+			"name": str(r.get("name", "")).strip_edges(),
+			"body": str(r.get("body", "")),
+			"date": str(r.get("published_at", r.get("created_at", ""))),
+			"url": str(r.get("html_url", "")),
+			"prerelease": bool(r.get("prerelease", false)),
+		})
+	# dalla più recente alla più vecchia (le date ISO si confrontano come testo)
+	list.sort_custom(func(a, b): return str(a["date"]) > str(b["date"]))
+	news_releases = list
+	news_last_fetch = int(Time.get_unix_time_from_system())
+	var f := FileAccess.open(NEWS_CACHE, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(list))
+	news_loaded.emit(list)
 
 
 # ================================================================ AZIONE PRINCIPALE (PLAY / INSTALLA / AGGIORNA / RIPRENDI)

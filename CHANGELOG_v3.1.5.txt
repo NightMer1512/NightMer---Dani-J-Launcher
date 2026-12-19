@@ -15,3 +15,10 @@ IMPOSTAZIONI E COMPATIBILITÀ
 NOTE
 - Il tempo di gioco viene conteggiato mentre il launcher rimane aperto e rileva il processo del gioco. Se si attiva “Chiudi il launcher quando avvii il gioco”, il conteggio si interrompe alla chiusura del launcher. Per un conteggio anche a launcher chiuso servirebbe integrare il tracciamento direttamente nel gioco o in un processo di supporto.
 - Il progetto è stato aggiornato a livello di codice; l’esportazione e il test finale su Windows devono essere eseguiti con Godot 4.6.2.
+
+GRAFICA (icone e font)
+- Icone rifatte nello stile della tavola di riferimento: Lucide, contorno arrotondato con tratto deciso, nitide a ogni scala. Play, pausa, stop e stella sono piene. La Libreria usa l'icona del controller.
+- In icon_set.gd sono gia' pronte anche le icone della tavola non ancora usate (campanella, utente, community, notizie, cloud, scudo, database, wifi assente, cuore, occhio, condividi, fissa, chiave inglese, tavolozza, audio, lingua, tastiera, PC, aiuto, supporto...).
+- Font: Poppins in grassetto ovunque (SemiBold per i testi, Bold per etichette e menu, ExtraBold per titoli, logo, nome del gioco, pulsanti principali e numeri). I ruoli sono in ui_palette.gd.
+- Rimossi i font e le icone PNG non piu' usati.
+- Aggiornatore del launcher (launcher_updater.gd) sostituito con la versione PowerShell: richiede uno ZIP con Launcher.exe e Launcher.pck.

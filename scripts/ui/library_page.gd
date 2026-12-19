@@ -228,7 +228,7 @@ func _build_game_card() -> Control:
 	_fav_button.pressed.connect(_on_favorite)
 	top.add_child(_fav_button)
 
-	_card_title = B.label(GAME_TITLE, 26, P.TEXT, true)
+	_card_title = B.fl(P.F_GAME, GAME_TITLE, 26, P.TEXT, true)
 	info.add_child(_card_title)
 	var dev := B.label("di %s" % DEVELOPERS, 12, P.MUTED)
 	info.add_child(dev)
@@ -275,7 +275,7 @@ func _build_game_card() -> Control:
 	act_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	act_ic.add_child(B.icon("download", 17, Color.WHITE, 2.2))
 	act_row.add_child(act_ic)
-	_action_label = B.label("INSTALLA", 15, Color.WHITE, true)
+	_action_label = B.fl(P.F_BTN, "INSTALLA", 15, Color.WHITE, true)
 	_action_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_action_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_action_label.add_theme_constant_override("outline_size", 0)
@@ -343,7 +343,7 @@ func _fact(parent: Control, icon_kind: String, heading: String) -> Label:
 	ic.add_child(B.icon(icon_kind, 12, P.MUTED, 1.9))
 	head.add_child(ic)
 	head.add_child(B.label(heading.to_upper(), 9, P.MUTED, true))
-	var value := B.label("-", 14, P.TEXT, true)
+	var value := B.fl(P.F_NUM_BOLD, "-", 14, P.TEXT, true)
 	v.add_child(value)
 	return value
 
@@ -367,7 +367,7 @@ func _build_details() -> Control:
 	acc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	acc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(acc)
-	head.add_child(B.label("Dettagli del gioco", 15, P.TEXT, true))
+	head.add_child(B.fl(P.F_TITLE, "Dettagli del gioco", 15, P.TEXT, true))
 	v.add_child(B.hline())
 
 	_det_installed = _detail(v, "Versione installata", "-")
@@ -381,7 +381,7 @@ func _build_details() -> Control:
 	_detail(v, "Piattaforma", "Windows")
 	_detail(v, "Motore", "Godot 4")
 	v.add_child(B.hline())
-	_playtime_label = _detail(v, "Tempo di gioco", "0 h 0 min")
+	_playtime_label = _detail(v, "Tempo di gioco", "0 s")
 	_last_launch_label = _detail(v, "Ultimo avvio", "Mai")
 
 	var fill := Control.new()
@@ -396,7 +396,16 @@ func _detail(parent: Control, heading: String, value: String) -> Label:
 	var row := B.vbox(2)
 	parent.add_child(row)
 	row.add_child(B.eyebrow(heading))
-	var l := B.label(value, 13, P.TEXT, true)
+	var hl := heading.to_lower()
+	var l: Label
+	if "tempo" in hl:
+		l = B.fl(P.F_NUM_SEMI, value, 13)
+	elif "versione" in hl:
+		l = B.fl(P.F_NUM_SEMI, value, 13)
+	elif "avvio" in hl:
+		l = B.fl(P.FONT_REGULAR, value, 13)
+	else:
+		l = B.label(value, 13, P.TEXT, true)
 	row.add_child(l)
 	return l
 
@@ -514,9 +523,7 @@ func set_details(installed_version: String, latest: String, size: String, path: 
 func set_play_statistics(total_seconds: int, last_launch_unix: int) -> void:
 	if _playtime_label == null:
 		return
-	var hours := int(total_seconds / 3600)
-	var minutes := int((total_seconds % 3600) / 60)
-	_playtime_label.text = "%d h %02d min" % [hours, minutes]
+	_playtime_label.text = B.fmt_playtime(total_seconds)
 	if last_launch_unix <= 0:
 		_last_launch_label.text = "Mai"
 	else:

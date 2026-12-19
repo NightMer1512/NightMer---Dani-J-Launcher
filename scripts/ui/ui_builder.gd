@@ -5,6 +5,7 @@ extends RefCounted
 # coerente fra sidebar, pagine, popup e finestra di installazione.
 
 const P := preload("res://scripts/ui/ui_palette.gd")
+const IconSet := preload("res://scripts/ui/icon_set.gd")
 
 static var _fonts := {}
 
@@ -23,6 +24,20 @@ static func font(path: String) -> Font:
 		f = ff
 	_fonts[path] = f
 	return f
+
+
+# stesso font con spaziatura fra le lettere (titoli e occhielli in maiuscolo)
+static func spaced(f: Font, px: float) -> Font:
+	if f == null:
+		return null
+	var key := "%s|%.2f" % [f.get_instance_id(), px]
+	if _fonts.has(key):
+		return _fonts[key]
+	var fv := FontVariation.new()
+	fv.base_font = f
+	fv.spacing_glyph = int(round(px))
+	_fonts[key] = fv
+	return fv
 
 
 static func regular() -> Font:
@@ -79,10 +94,19 @@ static func label(text: String, size: int, color: Color = P.TEXT, bold_text: boo
 	return l
 
 
+# etichetta con un font preciso (percorso in ui_palette.gd), ad es. B.fl(P.F_NUM_BOLD, "0%", 26, P.TEXT)
+static func fl(font_path: String, text: String, size: int, color: Color = P.TEXT, _unused: bool = false, spacing: float = 0.0) -> Label:
+	var l := label(text, size, color, false)
+	var f := font(font_path)
+	if f != null:
+		l.add_theme_font_override("font", spaced(f, spacing) if spacing != 0.0 else f)
+	return l
+
+
 # titolo di pagina in maiuscolo con font display
 static func title(text: String, size: int = 34) -> Label:
 	var l := label(text.to_upper(), size, P.TEXT, true)
-	var f := display()
+	var f := spaced(display(), 1.0)
 	if f != null:
 		l.add_theme_font_override("font", f)
 	l.add_theme_constant_override("outline_size", 0)
@@ -92,6 +116,9 @@ static func title(text: String, size: int = 34) -> Label:
 # etichetta piccola in maiuscolo con spaziatura (occhiello di sezione)
 static func eyebrow(text: String) -> Label:
 	var l := label(text.to_upper(), 11, P.MUTED, true)
+	var sp := spaced(bold(), 1.0)
+	if sp != null:
+		l.add_theme_font_override("font", sp)
 	l.add_theme_constant_override("line_spacing", 2)
 	return l
 
@@ -278,138 +305,52 @@ void fragment() {
 
 # ---------------------------------------------------------------- icone vettoriali
 
-# Icone disegnate a linee in un quadrato `sz`: niente dipendenze da file PNG.
+# Icone Lucide (vedi icon_set.gd), rasterizzate nitide e ricolorate con `modulate`.
 # Tipi: home, library, download, settings, play, pause, stop, refresh, check, close,
-# minimize, maximize, arrow, chevron, folder, star, trash, calendar, spark, plus,
-# search, external, gamepad, info, warning, lock, speed, disk.
-static func icon(kind: String, sz: float, color: Color, width: float = 2.0) -> Control:
+# minimize, maximize, arrow, chevron, chevron_down, folder, star, star_outline, trash,
+# calendar, spark, plus, search, external, gamepad, info, warning, lock, speed, disk.
+# `weight`: "" = automatico (fill per play/pausa/stop/stella, contorno per le altre),
+# oppure "outline" / "fill". `width` resta per compatibilita'.
+static func icon(kind: String, sz: float, color: Color, width: float = 2.0, weight: String = "") -> Control:
 	var root := Control.new()
 	root.custom_minimum_size = Vector2(sz, sz)
 	root.size = Vector2(sz, sz)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var s := sz
-	var lines: Array = []
-	match kind:
-		"home":
-			lines.append([Vector2(s * 0.12, s * 0.48), Vector2(s * 0.5, s * 0.14), Vector2(s * 0.88, s * 0.48)])
-			lines.append([Vector2(s * 0.2, s * 0.44), Vector2(s * 0.2, s * 0.86), Vector2(s * 0.8, s * 0.86), Vector2(s * 0.8, s * 0.44)])
-			lines.append([Vector2(s * 0.42, s * 0.86), Vector2(s * 0.42, s * 0.6), Vector2(s * 0.58, s * 0.6), Vector2(s * 0.58, s * 0.86)])
-		"library":
-			lines.append([Vector2(s * 0.14, s * 0.2), Vector2(s * 0.42, s * 0.2), Vector2(s * 0.42, s * 0.8), Vector2(s * 0.14, s * 0.8), Vector2(s * 0.14, s * 0.2)])
-			lines.append([Vector2(s * 0.56, s * 0.2), Vector2(s * 0.84, s * 0.2), Vector2(s * 0.84, s * 0.8), Vector2(s * 0.56, s * 0.8), Vector2(s * 0.56, s * 0.2)])
-		"download":
-			lines.append([Vector2(s * 0.5, s * 0.12), Vector2(s * 0.5, s * 0.64)])
-			lines.append([Vector2(s * 0.26, s * 0.42), Vector2(s * 0.5, s * 0.66), Vector2(s * 0.74, s * 0.42)])
-			lines.append([Vector2(s * 0.16, s * 0.82), Vector2(s * 0.84, s * 0.82)])
-		"settings":
-			lines.append(_circle(Vector2(s * 0.5, s * 0.5), s * 0.16, 20))
-			for i in 8:
-				var a := TAU * float(i) / 8.0
-				var d := Vector2(cos(a), sin(a))
-				lines.append([Vector2(s * 0.5, s * 0.5) + d * s * 0.27, Vector2(s * 0.5, s * 0.5) + d * s * 0.4])
-		"pause":
-			lines.append([Vector2(s * 0.34, s * 0.2), Vector2(s * 0.34, s * 0.8)])
-			lines.append([Vector2(s * 0.66, s * 0.2), Vector2(s * 0.66, s * 0.8)])
-		"stop":
-			lines.append([Vector2(s * 0.24, s * 0.24), Vector2(s * 0.76, s * 0.24), Vector2(s * 0.76, s * 0.76), Vector2(s * 0.24, s * 0.76), Vector2(s * 0.24, s * 0.24)])
-		"check":
-			lines.append([Vector2(s * 0.14, s * 0.55), Vector2(s * 0.4, s * 0.8), Vector2(s * 0.86, s * 0.22)])
-		"close":
-			lines.append([Vector2(s * 0.24, s * 0.24), Vector2(s * 0.76, s * 0.76)])
-			lines.append([Vector2(s * 0.76, s * 0.24), Vector2(s * 0.24, s * 0.76)])
-		"minimize":
-			lines.append([Vector2(s * 0.22, s * 0.5), Vector2(s * 0.78, s * 0.5)])
-		"maximize":
-			lines.append([Vector2(s * 0.24, s * 0.24), Vector2(s * 0.76, s * 0.24), Vector2(s * 0.76, s * 0.76), Vector2(s * 0.24, s * 0.76), Vector2(s * 0.24, s * 0.24)])
-		"arrow":
-			lines.append([Vector2(s * 0.12, s * 0.5), Vector2(s * 0.88, s * 0.5)])
-			lines.append([Vector2(s * 0.6, s * 0.22), Vector2(s * 0.88, s * 0.5), Vector2(s * 0.6, s * 0.78)])
-		"chevron":
-			lines.append([Vector2(s * 0.36, s * 0.2), Vector2(s * 0.66, s * 0.5), Vector2(s * 0.36, s * 0.8)])
-		"chevron_down":
-			lines.append([Vector2(s * 0.2, s * 0.36), Vector2(s * 0.5, s * 0.66), Vector2(s * 0.8, s * 0.36)])
-		"folder":
-			lines.append([Vector2(s * 0.12, s * 0.3), Vector2(s * 0.42, s * 0.3), Vector2(s * 0.5, s * 0.4), Vector2(s * 0.88, s * 0.4), Vector2(s * 0.88, s * 0.82), Vector2(s * 0.12, s * 0.82), Vector2(s * 0.12, s * 0.3)])
-		"calendar":
-			lines.append([Vector2(s * 0.14, s * 0.22), Vector2(s * 0.86, s * 0.22), Vector2(s * 0.86, s * 0.86), Vector2(s * 0.14, s * 0.86), Vector2(s * 0.14, s * 0.22)])
-			lines.append([Vector2(s * 0.14, s * 0.42), Vector2(s * 0.86, s * 0.42)])
-			lines.append([Vector2(s * 0.32, s * 0.1), Vector2(s * 0.32, s * 0.32)])
-			lines.append([Vector2(s * 0.68, s * 0.1), Vector2(s * 0.68, s * 0.32)])
-		"refresh":
-			var arc: Array = []
-			for i in range(0, 41):
-				var ang := deg_to_rad(-40.0 + 290.0 * float(i) / 40.0)
-				arc.append(Vector2(s * 0.5, s * 0.5) + Vector2(cos(ang), sin(ang)) * s * 0.36)
-			lines.append(arc)
-			var tip: Vector2 = arc[0]
-			lines.append([tip + Vector2(-s * 0.02, -s * 0.26), tip, tip + Vector2(-s * 0.26, s * 0.02)])
-		"spark":
-			lines.append([Vector2(s * 0.5, s * 0.1), Vector2(s * 0.58, s * 0.42), Vector2(s * 0.9, s * 0.5), Vector2(s * 0.58, s * 0.58), Vector2(s * 0.5, s * 0.9), Vector2(s * 0.42, s * 0.58), Vector2(s * 0.1, s * 0.5), Vector2(s * 0.42, s * 0.42), Vector2(s * 0.5, s * 0.1)])
-		"plus":
-			lines.append([Vector2(s * 0.5, s * 0.2), Vector2(s * 0.5, s * 0.8)])
-			lines.append([Vector2(s * 0.2, s * 0.5), Vector2(s * 0.8, s * 0.5)])
-		"search":
-			lines.append(_circle(Vector2(s * 0.44, s * 0.44), s * 0.26, 24))
-			lines.append([Vector2(s * 0.63, s * 0.63), Vector2(s * 0.86, s * 0.86)])
-		"external":
-			lines.append([Vector2(s * 0.5, s * 0.2), Vector2(s * 0.84, s * 0.2), Vector2(s * 0.84, s * 0.54)])
-			lines.append([Vector2(s * 0.84, s * 0.2), Vector2(s * 0.46, s * 0.58)])
-			lines.append([Vector2(s * 0.66, s * 0.62), Vector2(s * 0.66, s * 0.84), Vector2(s * 0.16, s * 0.84), Vector2(s * 0.16, s * 0.34), Vector2(s * 0.38, s * 0.34)])
-		"gamepad":
-			lines.append([Vector2(s * 0.3, s * 0.32), Vector2(s * 0.7, s * 0.32), Vector2(s * 0.9, s * 0.62), Vector2(s * 0.78, s * 0.78), Vector2(s * 0.62, s * 0.6), Vector2(s * 0.38, s * 0.6), Vector2(s * 0.22, s * 0.78), Vector2(s * 0.1, s * 0.62), Vector2(s * 0.3, s * 0.32)])
-			lines.append([Vector2(s * 0.34, s * 0.46), Vector2(s * 0.34, s * 0.58)])
-			lines.append([Vector2(s * 0.28, s * 0.52), Vector2(s * 0.4, s * 0.52)])
-			lines.append([Vector2(s * 0.66, s * 0.52), Vector2(s * 0.66, s * 0.53)])
-			lines.append([Vector2(s * 0.74, s * 0.46), Vector2(s * 0.74, s * 0.47)])
-		"info":
-			lines.append(_circle(Vector2(s * 0.5, s * 0.5), s * 0.36, 28))
-			lines.append([Vector2(s * 0.5, s * 0.44), Vector2(s * 0.5, s * 0.7)])
-			lines.append([Vector2(s * 0.5, s * 0.3), Vector2(s * 0.5, s * 0.31)])
-		"warning":
-			lines.append([Vector2(s * 0.5, s * 0.14), Vector2(s * 0.9, s * 0.84), Vector2(s * 0.1, s * 0.84), Vector2(s * 0.5, s * 0.14)])
-			lines.append([Vector2(s * 0.5, s * 0.42), Vector2(s * 0.5, s * 0.62)])
-			lines.append([Vector2(s * 0.5, s * 0.72), Vector2(s * 0.5, s * 0.73)])
-		"lock":
-			lines.append([Vector2(s * 0.24, s * 0.46), Vector2(s * 0.76, s * 0.46), Vector2(s * 0.76, s * 0.84), Vector2(s * 0.24, s * 0.84), Vector2(s * 0.24, s * 0.46)])
-			lines.append([Vector2(s * 0.34, s * 0.46), Vector2(s * 0.34, s * 0.3), Vector2(s * 0.5, s * 0.16), Vector2(s * 0.66, s * 0.3), Vector2(s * 0.66, s * 0.46)])
-		"disk":
-			lines.append(_circle(Vector2(s * 0.5, s * 0.5), s * 0.36, 28))
-			lines.append(_circle(Vector2(s * 0.5, s * 0.5), s * 0.1, 16))
-		"speed":
-			lines.append([Vector2(s * 0.14, s * 0.72), Vector2(s * 0.2, s * 0.5), Vector2(s * 0.5, s * 0.22), Vector2(s * 0.8, s * 0.5), Vector2(s * 0.86, s * 0.72)])
-			lines.append([Vector2(s * 0.5, s * 0.72), Vector2(s * 0.68, s * 0.46)])
-	if kind == "play":
-		var poly := Polygon2D.new()
-		poly.polygon = PackedVector2Array([Vector2(s * 0.22, s * 0.14), Vector2(s * 0.86, s * 0.5), Vector2(s * 0.22, s * 0.86)])
-		poly.color = color
-		root.add_child(poly)
-	if kind == "star":
-		var poly := Polygon2D.new()
-		var pts := PackedVector2Array()
-		for i in 10:
-			var a := -PI * 0.5 + TAU * float(i) / 10.0
-			var r := s * (0.44 if i % 2 == 0 else 0.19)
-			pts.append(Vector2(s * 0.5, s * 0.5) + Vector2(cos(a), sin(a)) * r)
-		poly.polygon = pts
-		poly.color = color
-		root.add_child(poly)
-	if kind == "trash":
-		lines.append([Vector2(s * 0.2, s * 0.28), Vector2(s * 0.8, s * 0.28)])
-		lines.append([Vector2(s * 0.4, s * 0.28), Vector2(s * 0.42, s * 0.16), Vector2(s * 0.58, s * 0.16), Vector2(s * 0.6, s * 0.28)])
-		lines.append([Vector2(s * 0.26, s * 0.28), Vector2(s * 0.32, s * 0.86), Vector2(s * 0.68, s * 0.86), Vector2(s * 0.74, s * 0.28)])
-		lines.append([Vector2(s * 0.44, s * 0.44), Vector2(s * 0.45, s * 0.72)])
-		lines.append([Vector2(s * 0.56, s * 0.44), Vector2(s * 0.55, s * 0.72)])
-	for pts in lines:
-		var ln := Line2D.new()
-		ln.points = PackedVector2Array(pts)
-		ln.width = width
-		ln.default_color = color
-		ln.antialiased = true
-		ln.joint_mode = Line2D.LINE_JOINT_ROUND
-		ln.begin_cap_mode = Line2D.LINE_CAP_ROUND
-		ln.end_cap_mode = Line2D.LINE_CAP_ROUND
-		root.add_child(ln)
+	root.set_meta("ic_kind", kind)
+	root.set_meta("ic_size", sz)
+	var g := TextureRect.new()
+	g.name = "Glyph"
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	g.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	g.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	g.texture = IconSet.texture(kind, sz, weight)
+	g.modulate = color
+	root.add_child(g)
 	return root
+
+
+# l'immagine dell'icona (il nodo da ricolorare)
+static func glyph(ic: Control) -> TextureRect:
+	if ic == null:
+		return null
+	return ic.get_node_or_null("Glyph") as TextureRect
+
+
+# cambia colore all'icona
+static func tint_icon(ic: Control, color: Color) -> void:
+	var g := glyph(ic)
+	if g != null:
+		g.modulate = color
+
+
+# cambia il peso dell'icona (es. "fill" per la voce attiva della sidebar)
+static func restyle_icon(ic: Control, weight: String) -> void:
+	var g := glyph(ic)
+	if g == null or not ic.has_meta("ic_kind"):
+		return
+	g.texture = IconSet.texture(str(ic.get_meta("ic_kind")), float(ic.get_meta("ic_size")), weight)
 
 
 static func _circle(center: Vector2, r: float, steps: int) -> Array:
@@ -454,7 +395,7 @@ static func style_primary(b: Button, font_size: int = 17, radius: int = 12) -> v
 	b.add_theme_stylebox_override("disabled", dis)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.add_theme_font_size_override("font_size", font_size)
-	var f := bold()
+	var f := font(P.F_BTN)
 	if f != null:
 		b.add_theme_font_override("font", f)
 	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
@@ -549,9 +490,7 @@ static func window_button(kind: String, danger: bool = false) -> Button:
 	var ic := icon(kind, 14, P.TEXT_2, 1.8)
 	holder.add_child(ic)
 	var tint := func(c: Color) -> void:
-		for ln in ic.get_children():
-			if ln is Line2D:
-				ln.default_color = c
+		tint_icon(ic, c)
 	b.mouse_entered.connect(func(): tint.call(Color.WHITE))
 	b.mouse_exited.connect(func(): tint.call(P.TEXT_2))
 	return b
@@ -663,6 +602,18 @@ static func animate_switch(b: Button, on: bool) -> void:
 
 # ---------------------------------------------------------------- piccoli componenti
 
+# tempo di gioco leggibile: "45 s", "12 min", "3 h 05 min"
+static func fmt_playtime(total_seconds: int) -> String:
+	var s := maxi(0, total_seconds)
+	if s < 60:
+		return "%d s" % s
+	var hours := int(s / 3600)
+	var minutes := int((s % 3600) / 60)
+	if hours == 0:
+		return "%d min" % minutes
+	return "%d h %02d min" % [hours, minutes]
+
+
 static func pill(text: String, fg: Color, bg: Color) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -688,28 +639,7 @@ static func dot(color: Color, size: int = 8) -> PanelContainer:
 
 # icona di una stella (preferiti): piena se attiva, contorno se no
 static func star_icon(sz: float, color: Color, filled: bool) -> Control:
-	var c := Control.new()
-	c.custom_minimum_size = Vector2(sz, sz)
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var pts: Array[Vector2] = []
-	for i in 10:
-		var r := sz * 0.5 if i % 2 == 0 else sz * 0.21
-		var a := -PI * 0.5 + float(i) * PI / 5.0
-		pts.append(Vector2(sz * 0.5 + cos(a) * r, sz * 0.5 + sin(a) * r))
-	pts.append(pts[0])
-	var line := Line2D.new()
-	line.width = 1.7
-	line.default_color = color
-	line.antialiased = true
-	line.points = PackedVector2Array(pts)
-	c.add_child(line)
-	if filled:
-		var poly := Polygon2D.new()
-		poly.polygon = PackedVector2Array(pts)
-		poly.color = color
-		c.add_child(poly)
-		c.move_child(poly, 0)
-	return c
+	return icon("star", sz, color, 2.0, "fill" if filled else "outline")
 
 
 # barra di avanzamento sottile con riempimento arrotondato

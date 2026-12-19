@@ -16,6 +16,7 @@ const LibraryPage := preload("res://scripts/ui/library_page.gd")
 const DownloadsPage := preload("res://scripts/ui/downloads_page.gd")
 const SettingsPage := preload("res://scripts/ui/settings_page.gd")
 const UpdatesPage := preload("res://scripts/ui/updates_page.gd")
+const NewsPage := preload("res://scripts/ui/news_page.gd")
 const Updater := preload("res://scripts/core/launcher_updater.gd")
 const InstallDialog := preload("res://scripts/ui/install_dialog.gd")
 const Toast := preload("res://scripts/ui/toast.gd")
@@ -32,6 +33,7 @@ var library: Control
 var downloads: Control
 var settings_page: Control
 var updates_page: Control
+var news_page: Control
 var updater: Updater
 var dialog: Control
 var file_dialog: FileDialog
@@ -44,10 +46,20 @@ var _dir_callback := Callable()
 var _uninstall_confirm := false
 var _last_state := -1
 var _reveal_done := false
-var _playtime_save_accum := 0.0
+var _play_accum := 0.0          # secondi di gioco non ancora aggiunti al totale
+var _play_save_timer := 0.0
+var _play_dirty := false
+var _was_running := false
+
+const NEWS_PAGE := 5            # pagina "Novità": si apre da "Vedi tutte", non ha una voce nella sidebar
 
 
 func _ready() -> void:
+	var th := Theme.new()
+	th.default_font = B.regular()
+	th.set_font("font", "TooltipLabel", B.bold())
+	th.set_font_size("font_size", "TooltipLabel", 13)
+	theme = th
 	set_process(true)
 	settings = SettingsScript.new()
 	var legacy_dir := ProjectSettings.globalize_path("user://game")
@@ -78,12 +90,20 @@ func _ready() -> void:
 	core.release_loaded.connect(_on_release_loaded)
 	core.release_failed.connect(_on_release_failed)
 	core.game_started.connect(_on_game_started)
+	core.news_loaded.connect(_on_news_loaded)
+	core.news_failed.connect(_on_news_failed)
 
 	_setup_updater()
 
 	show_page(0, false, false)
 	_refresh_static_info()
+	# notizie: subito quelle salvate l'ultima volta (anche offline), poi quelle nuove da GitHub
+	var cached_news: Array = core.load_news_cache()
+	news_page.set_releases(cached_news, core.installed_version() if core.is_installed() else "")
+	if not cached_news.is_empty():
+		home.set_news_date(NewsPage.format_date(str(cached_news[0].get("date", ""))))
 	core.start()
+	_fetch_news(true)
 
 
 func _setup_window() -> void:
@@ -109,14 +129,36 @@ func _setup_window() -> void:
 func _process(delta: float) -> void:
 	if core == null or settings == null:
 		return
-	if core.game_running():
-		_playtime_save_accum += delta
-		if _playtime_save_accum >= 1.0:
-			var whole_seconds := int(_playtime_save_accum)
-			settings.total_play_seconds += whole_seconds
-			_playtime_save_accum -= float(whole_seconds)
-			settings.save()
-			library.set_play_statistics(settings.total_play_seconds, settings.last_game_launch)
+	var running: bool = core.game_running()
+	if running:
+		_play_accum += delta
+		var whole := int(_play_accum)
+		if whole >= 1:
+			_play_accum -= float(whole)
+			settings.total_play_seconds += whole
+			_play_dirty = true
+			_refresh_playtime()
+		# si salva ogni 30 secondi (e quando il gioco si chiude), non a ogni secondo
+		_play_save_timer += delta
+		if _play_save_timer >= 30.0:
+			_play_save_timer = 0.0
+			_flush_playtime()
+	elif _was_running:
+		_flush_playtime()
+	_was_running = running
+
+
+func _flush_playtime() -> void:
+	if _play_dirty:
+		_play_dirty = false
+		settings.save()
+
+
+# aggiorna il tempo di gioco ovunque venga mostrato (Home, Libreria, sidebar)
+func _refresh_playtime() -> void:
+	library.set_play_statistics(settings.total_play_seconds, settings.last_game_launch)
+	home.set_playtime(settings.total_play_seconds)
+	sidebar.set_playtime(settings.total_play_seconds)
 
 
 func _notification(what: int) -> void:
@@ -129,7 +171,7 @@ func _save_window_size() -> void:
 		return
 	if get_window().mode == Window.MODE_WINDOWED:
 		settings.window_size = get_window().size
-		settings.save()
+	settings.save()   # salva sempre: contiene anche il tempo di gioco
 
 
 func _exit_tree() -> void:
@@ -209,7 +251,8 @@ func _build_layout() -> void:
 	downloads = DownloadsPage.new()
 	updates_page = UpdatesPage.new()
 	settings_page = SettingsPage.new()
-	pages = [home, library, downloads, updates_page, settings_page]
+	news_page = NewsPage.new()
+	pages = [home, library, downloads, updates_page, settings_page, news_page]
 	for p in pages:
 		pages_holder.add_child(p)
 		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -217,7 +260,7 @@ func _build_layout() -> void:
 
 	home.action_pressed.connect(_on_primary_action)
 	home.check_pressed.connect(_on_check)
-	home.open_release_pressed.connect(func(): core.open_releases())
+	home.open_release_pressed.connect(func(): show_page(NEWS_PAGE))
 	home.open_folder_pressed.connect(func(): core.open_install_folder())
 	home.library_pressed.connect(func(): show_page(1))
 
@@ -240,6 +283,10 @@ func _build_layout() -> void:
 	updates_page.cancel_pressed.connect(func(): updater.cancel_download())
 	updates_page.release_page_pressed.connect(func(): updater.open_release_page())
 	updates_page.auto_check_changed.connect(_on_launcher_auto_check)
+
+	news_page.back_pressed.connect(_go_back)
+	news_page.refresh_pressed.connect(func(): _fetch_news(true))
+	news_page.github_pressed.connect(func(url): OS.shell_open(url))
 
 	settings_page.change_folder_pressed.connect(_on_change_folder)
 	settings_page.open_folder_pressed.connect(func(): core.open_install_folder())
@@ -341,9 +388,48 @@ func show_page(index: int, animate: bool = true, record: bool = true) -> void:
 				page.position = Vector2.ZERO
 		elif not on:
 			page.visible = false
-	sidebar.set_active(index, animate)
+	# la pagina Novità è un'estensione della Home: nella sidebar resta evidenziata la Home
+	sidebar.set_active(0 if index == NEWS_PAGE else index, animate)
 	if index == 4:
 		_refresh_settings_page()
+	elif index == NEWS_PAGE:
+		news_page.set_installed(core.installed_version() if core.is_installed() else "")
+		_fetch_news(false)
+
+
+func _go_back() -> void:
+	if _page_history.is_empty():
+		show_page(0, true, false)
+		return
+	var previous: int = _page_history.pop_back()
+	show_page(previous, true, false)
+
+
+# ================================================================ NOTIZIE
+
+func _fetch_news(force: bool) -> void:
+	if core == null or core.news_loading:
+		return
+	core.fetch_news(force)
+	if core.news_loading:
+		news_page.set_loading(true)
+
+
+func _on_news_loaded(releases: Array) -> void:
+	news_page.set_loading(false)
+	news_page.set_releases(releases, core.installed_version() if core.is_installed() else "")
+	news_page.set_status("Aggiornato ora", P.SUCCESS)
+	if not releases.is_empty():
+		home.set_news_date(NewsPage.format_date(str(releases[0].get("date", ""))))
+
+
+func _on_news_failed(reason: String) -> void:
+	news_page.set_loading(false)
+	if news_page.has_releases():
+		news_page.set_status("Offline · mostro le ultime novità salvate", P.WARNING)
+	else:
+		news_page.set_status(reason, P.ERROR)
+		news_page.show_message("Impossibile caricare le novità", reason)
 
 
 func _on_quick() -> void:
@@ -658,7 +744,7 @@ func _on_release_failed(reason: String) -> void:
 func _on_game_started() -> void:
 	settings.last_game_launch = int(Time.get_unix_time_from_system())
 	settings.save()
-	library.set_play_statistics(settings.total_play_seconds, settings.last_game_launch)
+	_refresh_playtime()
 	toasts.success("Jump in the Night avviato.")
 	library.set_status("Gioco avviato", P.SUCCESS)
 	sidebar.set_status("Gioco avviato", P.SUCCESS)
@@ -668,7 +754,8 @@ func _on_game_started() -> void:
 
 
 func _refresh_static_info() -> void:
-	library.set_play_statistics(settings.total_play_seconds, settings.last_game_launch)
+	_refresh_playtime()
+	news_page.set_installed(core.installed_version() if core.is_installed() else "")
 	home.set_paths(core.install_dir, core.latest_version if core.latest_version != "" else "--")
 	settings_page.set_path(core.install_dir)
 	library.set_details(

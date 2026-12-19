@@ -1,0 +1,35 @@
+JUMP IN THE NIGHT LAUNCHER — v3.1.6
+
+NOVITÀ
+- "Vedi tutte" nella Home non apre più GitHub: apre la nuova pagina "Novità del gioco" dentro al launcher.
+- La pagina mostra una sezione per ogni versione del gioco (v1.0.0, v2.0.0...). A sinistra c'è l'elenco
+  delle versioni con data e indicatori "Ultima" e "Installata", a destra le note della versione scelta.
+- Le sezioni si creano da sole: il launcher legge tutte le Release pubblicate su GitHub
+  (NightMer1512/only-upProject). Quando pubblichi la v2.0.0 compare la sezione "v2.0.0" con le sue note.
+- Le note si aggiornano a ogni apertura del launcher, quando apri la pagina e con il pulsante "Aggiorna".
+- Le ultime notizie vengono salvate sul disco: la pagina funziona anche senza connessione.
+- Le note della Release (Markdown) sono mostrate formattate: titoli, elenchi, grassetto, codice e link cliccabili.
+- La data della notizia nella Home è quella di pubblicazione della Release (prima era la data di oggi).
+- Tempo di gioco totale ora visibile anche nella Home e nella sidebar (oltre che nella Libreria).
+  Formato: "45 s", "12 min", "3 h 05 min".
+
+COME PUBBLICARE LE NOTIZIE DI UNA VERSIONE
+1. Su GitHub crea una Release con il tag della versione (es. v2.0.0) e allega lo ZIP del gioco.
+2. Scrivi le novità nella descrizione della Release (si può usare il Markdown: ## titoli, - elenchi, **grassetto**).
+3. Pubblica la Release (non lasciarla in bozza: le bozze non sono visibili al launcher).
+Il launcher mostrerà la nuova sezione senza bisogno di aggiornare il launcher stesso.
+
+CORREZIONI
+- Il tempo di gioco veniva salvato ogni secondo: ora si salva ogni 30 secondi e quando il gioco si chiude.
+- Se il launcher veniva chiuso da massimizzato, le impostazioni (tempo di gioco compreso) non venivano salvate.
+  Ora vengono salvate sempre.
+
+AGGIORNAMENTO VERSIONE
+- Versione launcher 3.1.6 (launcher_core.gd, launcher_updater.gd, project.godot, README).
+
+NOTE
+- Il tempo di gioco si conta mentre il launcher rimane aperto e rileva il processo del gioco.
+  Con "Chiudi il launcher quando avvii il gioco" attivo il conteggio si interrompe alla chiusura del launcher.
+- GitHub limita le richieste senza accesso a circa 60 all'ora per indirizzo IP: il launcher ne fa poche,
+  ma se il limite viene superato mostra le ultime novità salvate.
+- Per il test finale su Windows serve l'esportazione con Godot 4.6.2.

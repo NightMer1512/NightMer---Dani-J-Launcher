@@ -51,6 +51,7 @@ var _update_pill_label: Label
 var _news_title: Label
 var _news_body: Label
 var _news_date: Label
+var _playtime_label: Label
 var _download_card: PanelContainer
 var _download_status: Label
 var _download_bar: ProgressBar
@@ -98,7 +99,7 @@ func _build_header() -> Control:
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(left)
 	left.add_child(B.eyebrow("Launcher ufficiale"))
-	var t := B.label("Home", 26, P.TEXT, true)
+	var t := B.fl(P.F_TITLE, "Home", 26, P.TEXT, true)
 	t.add_theme_constant_override("outline_size", 0)
 	left.add_child(t)
 
@@ -113,7 +114,7 @@ func _build_header() -> Control:
 	var tr := B.hbox(7)
 	tag.add_child(tr)
 	tr.add_child(B.dot(P.ACC_LIGHT, 7))
-	tr.add_child(B.label("v%s" % LAUNCHER_VERSION, 11, P.ACC_SOFT, true))
+	tr.add_child(B.fl(P.F_NUM_MED, "v%s" % LAUNCHER_VERSION, 11, P.ACC_SOFT, true))
 	row.add_child(tag)
 	_reveal_items.append(row)
 	return row
@@ -171,7 +172,7 @@ func _build_hero() -> Control:
 	act_row.add_child(_action_icon_holder)
 	_action_icon = B.icon("download", 20, Color.WHITE, 2.4)
 	_action_icon_holder.add_child(_action_icon)
-	_action_label = B.label("INSTALLA", 18, Color.WHITE, true)
+	_action_label = B.fl(P.F_BTN, "INSTALLA", 18, Color.WHITE, true)
 	_action_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_action_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_action_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -225,8 +226,25 @@ func _build_hero() -> Control:
 	srow.add_child(_state_dot)
 	_state_label = B.label("Controllo...", 12, P.TEXT, true)
 	srow.add_child(_state_label)
-	_version_label = B.label("v--", 11, P.MUTED)
+	_version_label = B.fl(P.F_NUM_SEMI, "v--", 11, P.MUTED)
 	srow.add_child(_version_label)
+
+	# tempo di gioco totale
+	left.add_child(B.spacer(0, 12))
+	var play_row := B.hbox(8)
+	left.add_child(play_row)
+	var play_ic := CenterContainer.new()
+	play_ic.custom_minimum_size = Vector2(18, 18)
+	play_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	play_ic.add_child(B.icon("gamepad", 16, P.ACC_SOFT, 2.0))
+	play_row.add_child(play_ic)
+	var play_title := B.label("Tempo di gioco", 12, P.MUTED)
+	play_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	play_row.add_child(play_title)
+	_playtime_label = B.fl(P.F_NUM_SEMI, "0 s", 13, P.TEXT, true)
+	_playtime_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	play_row.add_child(_playtime_label)
+	_reveal_items.append(play_row)
 
 	var bottom_spacer := Control.new()
 	bottom_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -313,7 +331,7 @@ func _build_bottom_row() -> Control:
 	var utxt := B.vbox(2)
 	utxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	urow.add_child(utxt)
-	_update_title = B.label("Aggiornamenti", 15, P.TEXT, true)
+	_update_title = B.fl(P.F_TITLE, "Aggiornamenti", 15, P.TEXT, true)
 	utxt.add_child(_update_title)
 	_update_body = B.label("Controllo delle release GitHub...", 12, P.MUTED)
 	_update_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -347,7 +365,7 @@ func _build_bottom_row() -> Control:
 	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	nhead.add_child(accent)
-	nhead.add_child(B.label("Ultime notizie", 17, P.TEXT, true))
+	nhead.add_child(B.fl(P.F_TITLE, "Ultime notizie", 17, P.TEXT, true))
 	var nfill := Control.new()
 	nfill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nhead.add_child(nfill)
@@ -376,7 +394,7 @@ func _build_bottom_row() -> Control:
 	var ntext := B.vbox(6)
 	ntext.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nrow.add_child(ntext)
-	_news_title = B.label("Jump in the Night", 16, P.TEXT, true)
+	_news_title = B.fl(P.F_GAME, "Jump in the Night", 16, P.TEXT, true)
 	ntext.add_child(_news_title)
 	_news_body = B.wrap(B.label("Notizie dalla release ufficiale.", 12, P.TEXT_2), 360)
 	_news_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -387,10 +405,8 @@ func _build_bottom_row() -> Control:
 	cal.custom_minimum_size = Vector2(14, 14)
 	cal.add_child(B.icon("calendar", 13, P.MUTED, 1.8))
 	date_row.add_child(cal)
-	_news_date = B.label("", 11, P.MUTED)
+	_news_date = B.fl(P.F_NUM_REG, "", 11, P.MUTED)
 	date_row.add_child(_news_date)
-	var today := Time.get_datetime_dict_from_system()
-	_news_date.text = "%d %s %d" % [today["day"], MONTHS_IT[int(today["month"]) - 1], today["year"]]
 	_reveal_items.append(news)
 
 	# --- colonna destra: download
@@ -415,7 +431,7 @@ func _build_bottom_row() -> Control:
 	dic.add_child(dicc)
 	dicc.add_child(B.icon("download", 17, P.ACC_SOFT, 2.0))
 	dhead.add_child(dic)
-	dhead.add_child(B.label("Download", 17, P.TEXT, true))
+	dhead.add_child(B.fl(P.F_TITLE, "Download", 17, P.TEXT, true))
 	var dfill := Control.new()
 	dfill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dhead.add_child(dfill)
@@ -425,7 +441,7 @@ func _build_bottom_row() -> Control:
 	_download_status = B.label("Nessun download in corso", 13, P.TEXT_2, true)
 	_download_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dv.add_child(_download_status)
-	_download_size = B.label("", 11, P.MUTED)
+	_download_size = B.fl(P.F_NUM_MED, "", 11, P.MUTED)
 	dv.add_child(_download_size)
 
 	_download_bar = B.progress_bar(8)
@@ -434,7 +450,7 @@ func _build_bottom_row() -> Control:
 
 	var pct_row := B.hbox(8)
 	dv.add_child(pct_row)
-	_download_pct = B.label("0%", 22, P.TEXT, true)
+	_download_pct = B.fl(P.F_NUM_BOLD, "0%", 22, P.TEXT, true)
 	pct_row.add_child(_download_pct)
 	var pf := Control.new()
 	pf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -468,7 +484,7 @@ func _build_bottom_row() -> Control:
 	var lf := Control.new()
 	lf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	latest_row.add_child(lf)
-	_latest_label = B.label("--", 11, P.TEXT_2, true)
+	_latest_label = B.fl(P.F_NUM_SEMI, "--", 11, P.TEXT_2, true)
 	latest_row.add_child(_latest_label)
 	_reveal_items.append(_download_card)
 
@@ -538,6 +554,17 @@ func set_news(title: String, body: String) -> void:
 		return
 	_news_title.text = title
 	_news_body.text = body
+
+
+# data di pubblicazione della notizia più recente (quella della release, non quella di oggi)
+func set_news_date(text: String) -> void:
+	if _news_date != null and text != "":
+		_news_date.text = text
+
+
+func set_playtime(total_seconds: int) -> void:
+	if _playtime_label != null:
+		_playtime_label.text = B.fmt_playtime(total_seconds)
 
 
 func set_download(status: String, size_text: String, percent: float) -> void:

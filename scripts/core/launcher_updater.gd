@@ -23,7 +23,7 @@ signal release_found(version: String, notes: String, date_text: String, size_tex
 # ---- CONFIGURAZIONE: repository GitHub che contiene le release del launcher
 const OWNER := "NightMer1512"
 const REPO := "NightMer---Dani-J-Launcher" # Repository ufficiale delle release del launcher
-const VERSION := "3.1.5"                 # versione di questo launcher: aggiornala a ogni build
+const VERSION := "3.1.6"                 # versione di questo launcher: aggiornala a ogni build
 
 const WORK_DIR := "user://launcher_update"
 const HEADERS := ["User-Agent: JumpInTheNightLauncher", "Accept: application/vnd.github+json"]
@@ -228,52 +228,78 @@ func _on_download_done(result: int, code: int, _h: PackedStringArray, _b: Packed
 
 # ================================================================ INSTALLAZIONE
 
-# scrive uno script che aspetta la chiusura del launcher, copia i file nuovi e riapre il launcher
+
 func install_and_restart() -> bool:
 	if state != State.READY or not can_self_update():
 		return false
+
+	if not asset_name.to_lower().ends_with(".zip"):
+		_fail("Per questo aggiornamento è richiesto un archivio ZIP.")
+		return false
+
 	var work := ProjectSettings.globalize_path(WORK_DIR).replace("/", "\\")
 	var exe := OS.get_executable_path().replace("/", "\\")
 	var exe_dir := exe.get_base_dir()
 	var src := _file_path.replace("/", "\\")
-	var bat := work.path_join("apply_update.bat").replace("/", "\\")
-	var lines := PackedStringArray(["@echo off", "setlocal", "set TRIES=0", "timeout /t 2 /nobreak >nul"])
-	if asset_name.to_lower().ends_with(".exe"):
-		lines.append(":copy")
-		lines.append("copy /y \"%s\" \"%s\" >nul 2>&1" % [src, exe])
-		lines.append("if errorlevel 1 (")
-		lines.append("  set /a TRIES+=1")
-		lines.append("  if %TRIES% GEQ 15 goto fail")
-		lines.append("  timeout /t 1 /nobreak >nul")
-		lines.append("  goto copy")
-		lines.append(")")
-	else:
-		var stage := work.path_join("stage").replace("/", "\\")
-		lines.append("if exist \"%s\" rmdir /s /q \"%s\"" % [stage, stage])
-		lines.append("powershell -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -Force -LiteralPath '%s' -DestinationPath '%s'\"" % [src, stage])
-		lines.append(":copy")
-		lines.append("xcopy /y /e /i \"%s\\*\" \"%s\\\" >nul 2>&1" % [stage, exe_dir])
-		lines.append("if errorlevel 1 (")
-		lines.append("  set /a TRIES+=1")
-		lines.append("  if %TRIES% GEQ 15 goto fail")
-		lines.append("  timeout /t 1 /nobreak >nul")
-		lines.append("  goto copy")
-		lines.append(")")
-	lines.append("start \"\" \"%s\"" % exe)
-	lines.append("goto end")
-	lines.append(":fail")
-	lines.append("start \"\" \"%s\"" % exe)
-	lines.append(":end")
-	lines.append("(goto) 2>nul & del \"%~f0\"")
-	var f := FileAccess.open(bat, FileAccess.WRITE)
+	var stage := work.path_join("stage").replace("/", "\\")
+	var ps1 := work.path_join("apply_update.ps1").replace("/", "\\")
+
+	var ps_lines := PackedStringArray()
+	ps_lines.append("$ErrorActionPreference = 'Stop'")
+	ps_lines.append("$parentPid = %d" % OS.get_process_id())
+	ps_lines.append("$archive = '%s'" % src.replace("'", "''"))
+	ps_lines.append("$stage = '%s'" % stage.replace("'", "''"))
+	ps_lines.append("$install = '%s'" % exe_dir.replace("'", "''"))
+	ps_lines.append("$exe = '%s'" % exe.replace("'", "''"))
+	ps_lines.append("$work = '%s'" % work.replace("'", "''"))
+
+	ps_lines.append("try {")
+	ps_lines.append("    Wait-Process -Id $parentPid -ErrorAction SilentlyContinue")
+	ps_lines.append("    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }")
+	ps_lines.append("    Expand-Archive -LiteralPath $archive -DestinationPath $stage -Force")
+
+	ps_lines.append("    $newExe = Get-ChildItem -LiteralPath $stage -Filter 'Launcher.exe' -File -Recurse | Select-Object -First 1")
+	ps_lines.append("    if ($null -eq $newExe) { throw 'Launcher.exe non trovato nello ZIP.' }")
+
+	ps_lines.append("    $newPck = Join-Path $newExe.DirectoryName 'Launcher.pck'")
+	ps_lines.append("    if (!(Test-Path -LiteralPath $newPck)) { throw 'Launcher.pck non trovato.' }")
+
+	ps_lines.append("    Copy-Item -LiteralPath $newExe.FullName -Destination (Join-Path $install 'Launcher.exe') -Force")
+	ps_lines.append("    Copy-Item -LiteralPath $newPck -Destination (Join-Path $install 'Launcher.pck') -Force")
+
+	ps_lines.append("    $ico = Join-Path $newExe.DirectoryName 'NightMer.ico'")
+	ps_lines.append("    if (Test-Path -LiteralPath $ico) { Copy-Item -LiteralPath $ico -Destination (Join-Path $install 'NightMer.ico') -Force }")
+
+	ps_lines.append("    if ((Get-Item (Join-Path $install 'Launcher.exe')).Length -ne $newExe.Length) { throw 'Verifica EXE fallita.' }")
+	ps_lines.append("    if ((Get-Item (Join-Path $install 'Launcher.pck')).Length -ne (Get-Item $newPck).Length) { throw 'Verifica PCK fallita.' }")
+
+	ps_lines.append("    Start-Process -FilePath $exe")
+	ps_lines.append("} catch {")
+	ps_lines.append("    $_ | Out-File -FilePath (Join-Path $work 'update_error.txt') -Force")
+	ps_lines.append("    if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe }")
+	ps_lines.append("}")
+
+	var f := FileAccess.open(ps1, FileAccess.WRITE)
 	if f == null:
-		_fail("Impossibile preparare lo script di aggiornamento.")
+		_fail("Impossibile creare lo script PowerShell.")
 		return false
-	f.store_string("\r\n".join(lines) + "\r\n")
+
+	f.store_string("\r\n".join(ps_lines) + "\r\n")
 	f.close()
-	OS.create_process("cmd.exe", ["/c", bat])
+
+	var pid := OS.create_process("powershell.exe", [
+		"-NoProfile",
+		"-ExecutionPolicy", "Bypass",
+		"-File", ps1
+	])
+
+	if pid <= 0:
+		_fail("Impossibile avviare il programma di aggiornamento.")
+		return false
+
 	get_tree().quit()
 	return true
+
 
 
 func open_release_page() -> void:

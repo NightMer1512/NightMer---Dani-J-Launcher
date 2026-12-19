@@ -1,4 +1,4 @@
-NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.1.5 "NIGHTFALL"
+NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.1.6 "NIGHTFALL"
 ===============================================
 
 Riprogettazione grafica completa del launcher. La logica di gioco (download a blocchi,
@@ -27,7 +27,8 @@ STRUTTURA
   scripts/ui/ui_palette.gd       tutti i colori e le misure del launcher
   scripts/ui/ui_builder.gd       fabbrica di componenti (pannelli, icone vettoriali, pulsanti)
   scripts/ui/sidebar.gd          barra laterale con indicatore animato e pulsante rapido
-  scripts/ui/home_page.gd        Home: banner, logo, GIOCA, aggiornamenti, notizie
+  scripts/ui/home_page.gd        Home: banner, logo, GIOCA, tempo di gioco, aggiornamenti, notizie
+  scripts/ui/news_page.gd        Novità: le note di tutte le versioni del gioco (da GitHub)
   scripts/ui/library_page.gd     Libreria: copertina, filtri, preferiti, dettagli, azioni
   scripts/ui/downloads_page.gd   Download: barra, velocità, grafici, pausa/annulla
   scripts/ui/settings_page.gd    Impostazioni: cartella, Windows, aggiornamenti, grafica
@@ -36,15 +37,15 @@ STRUTTURA
   scripts/ui/toast.gd            avvisi in basso a destra
   scripts/animations/ui_motion.gd micro-animazioni condivise
   assets/images/                 hero, poster, logo, marchio, immagine notizie
-  assets/fonts/                  Inter 700/800 (testi) + Bahnschrift (titoli)
+  assets/fonts/                  Poppins SemiBold/Bold/ExtraBold
   preview/                       screenshot delle pagine (documentazione)
 
 DIREZIONE ARTISTICA
 -------------------
   Sfondo nero profondo, pannelli viola scuro, viola luminoso come unico accento,
-  testo bianco e grigio, aloni viola morbidi. Titoli in Bahnschrift, testi in Inter.
+  testo bianco e grigio, aloni viola morbidi. Poppins in grassetto: vedi ui_palette.gd.
   I colori stanno tutti in scripts/ui/ui_palette.gd: si cambiano da lì.
-  Icone disegnate in vettoriale (Line2D) per restare nitide a ogni scala.
+  Icone Lucide a contorno, rasterizzate nitide a ogni scala (icon_set.gd).
 
 PAGINE
 ------

@@ -112,7 +112,7 @@ func _build() -> void:
 	top.add_child(mid)
 	var title_row := B.hbox(10)
 	mid.add_child(title_row)
-	title_row.add_child(B.label("Jump in the Night", 16, P.TEXT, true))
+	title_row.add_child(B.fl(P.F_GAME, "Jump in the Night", 16, P.TEXT, true))
 	_stage_pill = B.pill("Download", P.ACC_SOFT, Color(P.ACC, 0.18))
 	title_row.add_child(_stage_pill)
 	_stage_label = _stage_pill.get_child(0) as Label
@@ -156,9 +156,9 @@ func _build() -> void:
 	prow.add_child(pcol)
 	_bar = B.progress_bar(10)
 	pcol.add_child(_bar)
-	_size = B.label("", 11, P.MUTED)
+	_size = B.fl(P.F_NUM_MED, "", 11, P.MUTED)
 	pcol.add_child(_size)
-	_pct = B.label("0%", 26, P.TEXT, true)
+	_pct = B.fl(P.F_NUM_BOLD, "0%", 26, P.TEXT, true)
 	_pct.custom_minimum_size = Vector2(66, 0)
 	_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	prow.add_child(_pct)
@@ -210,7 +210,7 @@ func _build() -> void:
 	racc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	racc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rhead.add_child(racc)
-	rhead.add_child(B.label("Attività recente", 15, P.TEXT, true))
+	rhead.add_child(B.fl(P.F_TITLE, "Attività recente", 15, P.TEXT, true))
 	rv.add_child(B.hline())
 	var rrow := B.hbox(14)
 	rv.add_child(rrow)
@@ -240,7 +240,7 @@ func _stat_block(title: String, color: Color, icon_kind: String) -> Array:
 	ic.add_child(B.icon(icon_kind, 13, color, 1.9))
 	head.add_child(ic)
 	head.add_child(B.label(title.to_upper(), 10, P.MUTED, true))
-	var value := B.label("0.0 MB/s", 18, P.TEXT, true)
+	var value := B.fl(P.F_NUM_MED, "0.0 MB/s", 18, P.TEXT, true)
 	v.add_child(value)
 	var g := SpeedGraph.new()
 	g.line_color = color

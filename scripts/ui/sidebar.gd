@@ -40,6 +40,7 @@ var _status_label: Label
 var _quick: Button
 var _quick_icon: Control
 var _quick_label: Label
+var _playtime_label: Label
 var current := 0
 
 
@@ -105,13 +106,8 @@ func _build() -> void:
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
 	texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var t1 := B.label("NightMer - Dani J", 15, P.TEXT, true)
-	var f := B.display()
-	if f != null:
-		t1.add_theme_font_override("font", f)
-	var t2 := B.label("Game Studio", 14, P.ACC_LIGHT, true)
-	if f != null:
-		t2.add_theme_font_override("font", f)
+	var t1 := B.fl(P.F_LOGO, "NightMer - Dani J", 14, P.TEXT, true)
+	var t2 := B.fl(P.F_LOGO, "Game Studio", 12, P.ACC_LIGHT, true)
 	texts.add_child(t1)
 	texts.add_child(t2)
 	brand.add_child(texts)
@@ -185,20 +181,29 @@ func _build() -> void:
 
 	fv.add_child(B.hline(P.LINE))
 
+	var play := B.hbox(6)
+	fv.add_child(play)
+	play.add_child(B.label("Tempo di gioco", 11, P.MUTED_DIM))
+	var play_fill := Control.new()
+	play_fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	play.add_child(play_fill)
+	_playtime_label = B.fl(P.F_NUM_MED, "0 s", 11, P.TEXT_2, true)
+	play.add_child(_playtime_label)
+
 	var meta := B.hbox(6)
 	fv.add_child(meta)
 	meta.add_child(B.label("Versione launcher", 11, P.MUTED_DIM))
 	var fill := Control.new()
 	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meta.add_child(fill)
-	meta.add_child(B.label(LAUNCHER_VERSION, 11, P.TEXT_2, true))
+	meta.add_child(B.fl(P.F_NUM_MED, LAUNCHER_VERSION, 11, P.TEXT_2, true))
 
 	_quick = Button.new()
 	B.style_secondary(_quick, 13, 10)
 	_quick.custom_minimum_size = Vector2(0, 42)
 	fv.add_child(_quick)
 	_quick.pressed.connect(func(): quick_play_pressed.emit())
-	_quick_label = B.label("Installa", 13, P.TEXT, true)
+	_quick_label = B.fl(P.F_BTN, "Installa", 13, P.TEXT, true)
 	_quick_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_quick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_quick_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -234,7 +239,7 @@ func _nav_button(text: String, icon_kind: String) -> Button:
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(ic)
 	_icons.append(ic)
-	var l := B.label(text, 15, P.MUTED, true)
+	var l := B.fl(P.F_MENU, text, 15, P.MUTED, true)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(l)
@@ -276,18 +281,14 @@ func _animate_item(b: Button, hover: bool) -> void:
 	var l: Label = b.get_meta("text_label")
 	var target := P.TEXT if hover else P.MUTED
 	if not M.enabled:
-		for ln in ic.get_children():
-			if ln is Line2D:
-				ln.default_color = target
+		B.tint_icon(ic, target)
 		l.add_theme_color_override("font_color", target)
 		return
 	var tw := ic.create_tween()
 	tw.set_parallel(true)
-	for ln in ic.get_children():
-		if ln is Line2D:
-			tw.tween_property(ln, "default_color", target, 0.16)
-		elif ln is Polygon2D:
-			tw.tween_property(ln, "color", target, 0.16)
+	var g := B.glyph(ic)
+	if g != null:
+		tw.tween_property(g, "modulate", target, 0.16)
 	var tw2 := l.create_tween()
 	tw2.tween_property(l, "theme_override_colors/font_color", target, 0.16)
 
@@ -306,11 +307,7 @@ func set_active(index: int, animate: bool = true) -> void:
 		var l: Label = b.get_meta("text_label")
 		var bar: ColorRect = _bars[i]
 		var color := P.TEXT if on else P.MUTED
-		for ln in ic.get_children():
-			if ln is Line2D:
-				ln.default_color = color
-			elif ln is Polygon2D:
-				ln.color = color
+		B.tint_icon(ic, color)
 		l.add_theme_color_override("font_color", color)
 		bar.color = Color(P.ACC_LIGHT, 1.0 if on else 0.0)
 		if on:
@@ -356,6 +353,12 @@ func set_quick(text: String, icon_kind: String) -> void:
 	_quick.add_child(_quick_icon)
 	_quick_icon.position = Vector2(16, 13)
 	_quick_label.position.x = 0
+
+
+# tempo di gioco totale nel piede della sidebar
+func set_playtime(total_seconds: int) -> void:
+	if _playtime_label != null:
+		_playtime_label.text = B.fmt_playtime(total_seconds)
 
 
 # pallino sulla voce "Aggiornamenti" quando è disponibile una nuova versione del launcher

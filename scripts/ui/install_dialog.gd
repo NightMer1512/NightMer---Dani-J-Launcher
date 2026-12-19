@@ -65,7 +65,7 @@ func _build() -> void:
 	var ht := B.vbox(2)
 	ht.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(ht)
-	ht.add_child(B.label("Installa Jump in the Night", 19, P.TEXT, true))
+	ht.add_child(B.fl(P.F_TITLE, "Installa Jump in the Night", 19, P.TEXT, true))
 	ht.add_child(B.label("Scegli dove mettere il gioco sul disco.", 12, P.MUTED))
 
 	v.add_child(B.hline())
