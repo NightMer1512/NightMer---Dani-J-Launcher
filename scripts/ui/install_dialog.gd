@@ -9,6 +9,7 @@ extends Control
 signal browse_pressed()
 signal cancel_pressed()
 signal install_pressed(root: String, check_updates: bool, shortcut: bool)
+signal root_edited(root: String)     # la cartella è cambiata: chi ascolta calcola lo spazio e chiama set_space()
 
 const P := preload("res://scripts/ui/ui_palette.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
@@ -18,6 +19,7 @@ var _veil: ColorRect
 var _panel: PanelContainer
 var _root_edit: LineEdit
 var _path_label: Label
+var _space_label: Label
 var _update_check: Button
 var _shortcut_check: Button
 
@@ -95,6 +97,10 @@ func _build() -> void:
 	_path_label = B.label("", 11, P.MUTED)
 	_path_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	form.add_child(_path_label)
+	_space_label = B.label("", 12, P.MUTED)
+	_space_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_space_label.custom_minimum_size = Vector2(300, 0)
+	form.add_child(_space_label)
 
 	var opts := B.vbox(6)
 	v.add_child(opts)
@@ -145,6 +151,16 @@ func set_root(text: String) -> void:
 		_root_edit.text = text
 	if _path_label != null:
 		_path_label.text = "Percorso: " + text.path_join("JumpInTheNight")
+		_path_label.add_theme_color_override("font_color", P.MUTED)
+	root_edited.emit(text)
+
+
+# riga sullo spazio su disco: verde/neutra se basta, rossa se non basta
+func set_space(text: String, ok: bool) -> void:
+	if _space_label == null:
+		return
+	_space_label.text = text
+	_space_label.add_theme_color_override("font_color", P.MUTED if ok else P.ERROR)
 
 
 func set_options(check_updates: bool, shortcut: bool) -> void:

@@ -20,6 +20,11 @@ const NewsPage := preload("res://scripts/ui/news_page.gd")
 const Updater := preload("res://scripts/core/launcher_updater.gd")
 const InstallDialog := preload("res://scripts/ui/install_dialog.gd")
 const Toast := preload("res://scripts/ui/toast.gd")
+const WindowKeeper := preload("res://scripts/core/window_keeper.gd")
+const GameMonitor := preload("res://scripts/core/game_monitor.gd")
+const CompactView := preload("res://scripts/ui/compact_view.gd")
+const CrashDialog := preload("res://scripts/ui/crash_dialog.gd")
+const SplashScreen := preload("res://scripts/ui/splash_screen.gd")
 
 const MONTHS_IT := ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
 
@@ -36,6 +41,12 @@ var updates_page: Control
 var news_page: Control
 var updater: Updater
 var dialog: Control
+var crash_dialog: Control
+var compact: Control
+var splash: Control
+var window_keeper: Node
+var _layout_root: Control
+var _last_crash := {}
 var file_dialog: FileDialog
 var pages: Array[Control] = []
 var navs: Array[Button] = []
@@ -73,6 +84,8 @@ func _ready() -> void:
 
 	for c in get_children():
 		c.queue_free()
+	add_child(window_keeper)
+	window_keeper.compact_changed.connect(_on_compact_changed)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_build_background()
@@ -90,12 +103,17 @@ func _ready() -> void:
 	core.release_loaded.connect(_on_release_loaded)
 	core.release_failed.connect(_on_release_failed)
 	core.game_started.connect(_on_game_started)
+	core.game_exited.connect(_on_game_exited)
 	core.news_loaded.connect(_on_news_loaded)
 	core.news_failed.connect(_on_news_failed)
+	core.verify_finished.connect(_on_verify_finished)
+	core.disk_space_low.connect(func(msg: String): toasts.error(msg))
 
 	_setup_updater()
 
 	show_page(0, false, false)
+	_on_compact_changed(window_keeper.compact)
+	_build_splash()
 	_refresh_static_info()
 	# notizie: subito quelle salvate l'ultima volta (anche offline), poi quelle nuove da GitHub
 	var cached_news: Array = core.load_news_cache()
@@ -113,17 +131,13 @@ func _setup_window() -> void:
 	w.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	w.borderless = true
 	w.unresizable = false
-	# la finestra non deve mai superare lo schermo: parte dalla dimensione salvata o da un default
-	var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
-	var avail := usable.size if usable.size.x > 0 else Vector2i(1920, 1080)
-	var size: Vector2i = settings.window_size
-	if size.x < 1024 or size.y < 620:
-		size = Vector2i(1440, 860)
-	size = Vector2i(mini(size.x, avail.x), mini(size.y, avail.y))
 	w.content_scale_factor = settings.ui_scale
 	w.content_scale_size = Vector2i.ZERO
-	w.size = size
-	w.move_to_center()
+	# posizione, monitor, dimensione, massimizzata e modalità compatta: vedi window_keeper.gd
+	window_keeper = WindowKeeper.new()
+	window_keeper.name = "WindowKeeper"
+	window_keeper.setup(w, settings)
+	window_keeper.restore()
 
 
 func _process(delta: float) -> void:
@@ -169,8 +183,8 @@ func _notification(what: int) -> void:
 func _save_window_size() -> void:
 	if settings == null or core == null:
 		return
-	if get_window().mode == Window.MODE_WINDOWED:
-		settings.window_size = get_window().size
+	if window_keeper != null:
+		window_keeper.capture()
 	settings.save()   # salva sempre: contiene anche il tempo di gioco
 
 
@@ -227,6 +241,7 @@ func _build_layout() -> void:
 	root.add_theme_constant_override("separation", 0)
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_layout_root = root
 
 	sidebar = Sidebar.new()
 	root.add_child(sidebar)
@@ -268,10 +283,21 @@ func _build_layout() -> void:
 	library.open_folder_pressed.connect(func(): core.open_install_folder())
 	library.uninstall_pressed.connect(_on_uninstall)
 	library.check_pressed.connect(_on_check)
+	library.verify_pressed.connect(_on_verify)
 	library.github_pressed.connect(func(): core.open_project_github())
 	library.favorite_changed.connect(_on_favorite_changed)
 	library.favorite = settings.favorite
 	library.refresh_favorite()
+
+	# vista compatta: sta sopra al layout completo e compare solo in modalità compatta
+	compact = CompactView.new()
+	add_child(compact)
+	compact.visible = false
+	compact.action_pressed.connect(_on_primary_action)
+	compact.expand_pressed.connect(func(): window_keeper.set_compact(false))
+	compact.minimize_pressed.connect(func(): get_window().mode = Window.MODE_MINIMIZED)
+	compact.close_pressed.connect(func(): get_tree().quit())
+	compact.drag_input.connect(func(e): window_keeper.handle_drag_input(e))
 
 	downloads.pause_pressed.connect(func(): core.toggle_pause())
 	downloads.cancel_pressed.connect(_on_cancel_download)
@@ -296,6 +322,7 @@ func _build_layout() -> void:
 	settings_page.updates_changed.connect(_on_updates)
 	settings_page.close_on_launch_changed.connect(_on_close_on_launch)
 	settings_page.animations_changed.connect(_on_animations)
+	settings_page.splash_changed.connect(_on_splash_setting)
 	settings_page.scale_changed.connect(_on_scale)
 
 
@@ -313,39 +340,44 @@ func _build_topbar() -> Control:
 	right.add_theme_constant_override("separation", 6)
 	bar.add_child(right)
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	right.offset_left = -170
+	right.offset_left = -216
 	right.offset_top = 10
 	right.offset_right = -14
 	right.offset_bottom = 40
-	for spec in [["minimize", "Riduci a icona"], ["maximize", "Massimizza / Ripristina"], ["close", "Chiudi launcher"]]:
+	for spec in [["compact", "Modalità compatta (Ctrl+M)"], ["minimize", "Riduci a icona"], ["maximize", "Massimizza / Ripristina"], ["close", "Chiudi launcher"]]:
 		var b := B.window_button(spec[0], spec[0] == "close")
 		b.tooltip_text = spec[1]
-		if spec[0] == "minimize":
+		if spec[0] == "compact":
+			b.pressed.connect(func(): window_keeper.set_compact(true))
+		elif spec[0] == "minimize":
 			b.pressed.connect(func(): get_window().mode = Window.MODE_MINIMIZED)
 		elif spec[0] == "maximize":
-			b.pressed.connect(_toggle_maximize)
+			b.pressed.connect(func(): window_keeper.toggle_maximize())
 		else:
 			b.pressed.connect(func(): get_tree().quit())
 		right.add_child(b)
 	return bar
 
 
+# trascinamento della finestra, doppio clic per massimizzare e snap ai bordi: vedi window_keeper.gd
 func _on_topbar_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.double_click:
-			_toggle_maximize()
-		else:
-			get_window().start_drag()
+	window_keeper.handle_drag_input(event)
 
 
-func _toggle_maximize() -> void:
-	var w := get_window()
-	if w.mode == Window.MODE_MAXIMIZED:
-		w.mode = Window.MODE_WINDOWED
-		w.size = settings.window_size if settings.window_size.x >= 1024 else Vector2i(1440, 860)
-		w.move_to_center()
-	else:
-		w.mode = Window.MODE_MAXIMIZED
+# Ctrl+M: modalità compatta / vista completa
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed and event.keycode == KEY_M:
+		get_viewport().set_input_as_handled()
+		window_keeper.set_compact(not window_keeper.compact)
+
+
+func _on_compact_changed(on: bool) -> void:
+	_layout_root.visible = not on
+	compact.visible = on
+	toasts.enabled = not on    # nella vista compatta gli avvisi coprirebbero il pulsante
+	if on:
+		dialog.close()
+		_refresh_compact()
 
 
 func _build_overlays() -> void:
@@ -362,6 +394,13 @@ func _build_overlays() -> void:
 	dialog.browse_pressed.connect(func(): _pick_folder(func(dir): dialog.set_root(dir)))
 	dialog.cancel_pressed.connect(func(): dialog.close())
 	dialog.install_pressed.connect(_on_dialog_install)
+	dialog.root_edited.connect(_on_dialog_root_edited)
+
+	crash_dialog = CrashDialog.new()
+	add_child(crash_dialog)
+	crash_dialog.logs_pressed.connect(func(): OS.shell_open(GameMonitor.logs_dir()))
+	crash_dialog.report_pressed.connect(_on_crash_report)
+	crash_dialog.copy_pressed.connect(func(): DisplayServer.clipboard_set(GameMonitor.clipboard_text(_last_crash)))
 
 	toasts = Toast.new()
 	toasts.attach(self)
@@ -443,6 +482,8 @@ func _on_quick() -> void:
 
 func _on_primary_action() -> void:
 	if core.wants_install_dialog():
+		if window_keeper.compact:
+			window_keeper.set_compact(false)   # la finestra di installazione non ci sta nella vista compatta
 		_open_install_dialog()
 	else:
 		core.primary_action()
@@ -453,6 +494,27 @@ func _on_check() -> void:
 		return
 	toasts.info("Controllo delle release GitHub...")
 	core.check_for_updates()
+
+
+# Verifica e ripara (Libreria)
+func _on_verify() -> void:
+	if core.is_busy():
+		return
+	if core.game_running():
+		toasts.error("Chiudi il gioco prima di controllare i file.")
+		return
+	toasts.info("Controllo dei file del gioco...")
+	core.verify_installation()
+
+
+func _on_verify_finished(result: Dictionary) -> void:
+	var msg := str(result.get("message", ""))
+	if result.get("repairing", false):
+		toasts.info(msg)
+	elif result.get("ok", false):
+		toasts.success(msg)
+	else:
+		toasts.error(msg)
 
 
 func _on_cancel_download() -> void:
@@ -520,6 +582,11 @@ func _on_animations(on: bool) -> void:
 	_save_settings("Animazioni %s." % ("attivate" if on else "disattivate"))
 
 
+func _on_splash_setting(on: bool) -> void:
+	settings.splash_enabled = on
+	_save_settings("Schermata iniziale %s." % ("attivata" if on else "disattivata"))
+
+
 func _on_scale(index: float) -> void:
 	settings.ui_scale = index
 	get_window().content_scale_factor = index
@@ -538,7 +605,7 @@ func _refresh_settings_page() -> void:
 	var busy: bool = core.is_busy() or core.is_paused()
 	var locked: bool = core.is_installed() or busy
 	settings_page.set_change_enabled(not locked, "Disinstalla il gioco per cambiare cartella." if locked else "")
-	settings_page.set_values(settings.autostart_enabled(), settings.autostart_supported(), settings.check_updates_on_start, settings.animations, settings.ui_scale, settings.close_on_game_start)
+	settings_page.set_values(settings.autostart_enabled(), settings.autostart_supported(), settings.check_updates_on_start, settings.animations, settings.ui_scale, settings.close_on_game_start, settings.splash_enabled)
 
 
 # ================================================================ CARTELLE
@@ -563,6 +630,17 @@ func _on_settings_folder_picked(dir: String) -> void:
 	toasts.success("Cartella aggiornata")
 
 
+func _on_dialog_root_edited(root: String) -> void:
+	if root.strip_edges() == "":
+		dialog.set_space("", true)
+		return
+	var report: Dictionary = core.space_report(core.install_dir_from_root(root.strip_edges()))
+	if not report["known"]:
+		dialog.set_space("", true)
+	else:
+		dialog.set_space(str(report["text"]), report["ok"])
+
+
 func _open_install_dialog() -> void:
 	dialog.set_options(settings.check_updates_on_start, settings.create_shortcut)
 	dialog.open(core.root_of_install_dir(core.install_dir))
@@ -571,6 +649,11 @@ func _open_install_dialog() -> void:
 func _on_dialog_install(root: String, check_updates: bool, shortcut: bool) -> void:
 	if root == "":
 		dialog.set_error("Scegli una cartella valida.")
+		return
+	var space: Dictionary = core.space_report(core.install_dir_from_root(root))
+	if not space["ok"]:
+		dialog.set_error("Spazio insufficiente: scegli un'altra cartella o libera spazio sul disco.")
+		dialog.set_space(str(space["text"]), false)
 		return
 	if not core.apply_install_dir(core.install_dir_from_root(root)):
 		dialog.set_error("Non riesco a creare questa cartella. Scegline un'altra.")
@@ -616,6 +699,9 @@ func _on_state_changed(new_state: int, message: String, button_text: String, ena
 		"DOWNLOAD...":
 			action_label = "DOWNLOAD"
 			icon_kind = "download"
+		"VERIFICA...":
+			action_label = "VERIFICA"
+			icon_kind = "refresh"
 
 	home.set_action(action_label, icon_kind, enabled)
 	library.set_actions(action_label, enabled, DirAccess.dir_exists_absolute(core.install_dir), core.is_installed() and not core.is_busy())
@@ -630,9 +716,15 @@ func _on_state_changed(new_state: int, message: String, button_text: String, ena
 		core.install_dir
 	)
 	sidebar.set_status(str(info[0]), info[1])
+	compact.set_state(str(info[0]), info[1], "v%s" % core.installed_version() if core.is_installed() else "")
+	compact.set_action(action_label, icon_kind, enabled)
+	compact.set_message(message)
+	if splash != null and is_instance_valid(splash) and new_state != Core.State.CHECKING:
+		splash.finish(_splash_message(new_state, message))
 
 	var active: bool = new_state == Core.State.DOWNLOADING or new_state == Core.State.EXTRACTING or core.is_paused()
 	downloads.set_active(active)
+	compact.set_active(active)
 	downloads.set_pause_state(core.is_paused(), new_state == Core.State.DOWNLOADING or core.is_paused())
 	sidebar.set_download_badge(active)
 	_refresh_quick(button_text)
@@ -643,7 +735,7 @@ func _on_state_changed(new_state: int, message: String, button_text: String, ena
 	if changed and _reveal_done:
 		match new_state:
 			Core.State.READY:
-				if button_text == "PLAY" and core.is_installed():
+				if button_text == "PLAY" and core.is_installed() and not (message.begins_with("Tutti i file") or message.begins_with("Riparazione")):
 					toasts.success("Gioco pronto · versione %s" % core.installed_version())
 			Core.State.NEEDS_UPDATE:
 				if core.is_paused():
@@ -653,7 +745,8 @@ func _on_state_changed(new_state: int, message: String, button_text: String, ena
 			Core.State.ERROR:
 				toasts.error(message)
 			Core.State.EXTRACTING:
-				toasts.info("Verifica e installazione in corso...")
+				if not core.is_verifying():
+					toasts.info("Verifica e installazione in corso...")
 	_reveal_done = true
 
 
@@ -681,9 +774,13 @@ func _refresh_download_card(new_state: int, message: String) -> void:
 			home.set_download("Download in corso", "", 0.0)
 			downloads.set_stage("Download", P.ACC_LIGHT)
 		Core.State.EXTRACTING:
-			home.set_download("Installazione in corso", "Verifica SHA-256 e file", 100.0)
-			downloads.set_stage("Installazione", P.WARNING)
-			downloads.set_progress(100.0, "Verifica e installazione in corso...", "")
+			if core.is_verifying():
+				home.set_download("Controllo dei file", "Verifica SHA-256", 0.0)
+				downloads.set_stage("Verifica", P.WARNING)
+			else:
+				home.set_download("Installazione in corso", "Verifica SHA-256 e file", 100.0)
+				downloads.set_stage("Installazione", P.WARNING)
+				downloads.set_progress(100.0, "Verifica e installazione in corso...", "")
 		Core.State.NEEDS_UPDATE:
 			if core.is_paused():
 				home.set_download("Download in pausa", "Riprendi dalla pagina Download", 0.0)
@@ -704,6 +801,7 @@ func _refresh_download_card(new_state: int, message: String) -> void:
 func _on_progress(percent: float, status: String, size_text: String) -> void:
 	downloads.set_progress(percent, status, size_text)
 	home.set_download(status, size_text, percent)
+	compact.set_progress(percent, status, size_text)
 
 
 func _on_speeds(dl: String, rd: String, wr: String) -> void:
@@ -748,9 +846,57 @@ func _on_game_started() -> void:
 	toasts.success("Jump in the Night avviato.")
 	library.set_status("Gioco avviato", P.SUCCESS)
 	sidebar.set_status("Gioco avviato", P.SUCCESS)
+	compact.set_state("Gioco avviato", P.SUCCESS, "v%s" % core.installed_version() if core.is_installed() else "")
 	_update_recent()
 	if settings.close_on_game_start:
 		get_tree().create_timer(0.35).timeout.connect(func(): get_tree().quit())
+
+
+# Il gioco si è chiuso: si registra la sessione e, se il codice di uscita non è 0, si avvisa l'utente.
+func _on_game_exited(code: int, duration: int, start_unix: int) -> void:
+	_refresh_status_everywhere()
+	var res := GameMonitor.record_exit({
+		"code": code,
+		"duration": duration,
+		"start_unix": start_unix,
+		"version": core.installed_version() if core.is_installed() else "",
+		"install_dir": core.install_dir,
+		"launcher_version": Core.LAUNCHER_VERSION,
+	})
+	if not res["abnormal"]:
+		return
+	_last_crash = res
+	if window_keeper.compact:
+		window_keeper.set_compact(false)    # la finestra del crash non ci sta nella vista compatta
+	var w := get_window()
+	if w.mode == Window.MODE_MINIMIZED:
+		w.mode = Window.MODE_WINDOWED
+	w.request_attention()
+	w.move_to_foreground()
+	crash_dialog.open(res)
+
+
+# "Segnala il problema": pagina GitHub già compilata + cartella con il rapporto da allegare
+func _on_crash_report() -> void:
+	OS.shell_open(GameMonitor.issue_url(Core.OWNER, Core.REPO, _last_crash))
+	OS.shell_open(GameMonitor.logs_dir())
+	crash_dialog.dismiss()
+
+
+# stato (testo + colore) ricalcolato dallo stato attuale del nucleo
+func _refresh_status_everywhere() -> void:
+	var info := _status_info()
+	var version: String = core.installed_version() if core.is_installed() else ""
+	home.set_state(str(info[0]), info[1], "Versione: %s" % (version if version != "" else "non installata"))
+	library.set_status(str(info[0]), info[1])
+	sidebar.set_status(str(info[0]), info[1])
+	compact.set_state(str(info[0]), info[1], "v%s" % version if version != "" else "")
+
+
+func _refresh_compact() -> void:
+	if core == null:
+		return
+	_refresh_status_everywhere()
 
 
 func _refresh_static_info() -> void:
@@ -792,6 +938,8 @@ func _status_info() -> Array:
 		Core.State.DOWNLOADING:
 			return ["Download in corso", P.ACC_LIGHT]
 		Core.State.EXTRACTING:
+			if core.is_verifying():
+				return ["Verifica file", P.WARNING]
 			return ["Installazione", P.WARNING]
 		Core.State.ERROR:
 			return ["Errore", P.ERROR]
@@ -813,6 +961,34 @@ func _shorten(text: String, max_len: int) -> String:
 	return t.substr(0, max_len).strip_edges() + "..."
 
 
+# ================================================================ SCHERMATA INIZIALE
+
+func _build_splash() -> void:
+	if not settings.splash_enabled:
+		return
+	splash = SplashScreen.new()
+	splash.set_animated(settings.animations)
+	add_child(splash)    # ultimo figlio: sta sopra a tutto
+	splash.finished.connect(func(): splash = null)
+
+
+# frase mostrata sotto il logo quando il controllo è finito
+func _splash_message(new_state: int, message: String) -> String:
+	if new_state == Core.State.ERROR:
+		return "Impossibile controllare gli aggiornamenti"
+	if message.begins_with("Impossibile") or message.begins_with("Connessione"):
+		return "Sei offline: continuo senza controllo"
+	if message.begins_with("Controllo automatico"):
+		return "Pronto"
+	if message.begins_with("Nuova versione"):
+		return "Aggiornamento disponibile"
+	if message.begins_with("Ultima versione"):
+		return "Pronto per l'installazione"
+	if message.begins_with("Gioco aggiornato"):
+		return "Tutto aggiornato"
+	return "Pronto"
+
+
 # ================================================================ AGGIORNAMENTO DEL LAUNCHER
 
 func _setup_updater() -> void:
@@ -828,7 +1004,7 @@ func _setup_updater() -> void:
 	updates_page.set_last_check(_fmt_check_time(settings.launcher_last_check))
 	# controllo automatico all'avvio, un attimo dopo che la finestra è comparsa
 	if settings.launcher_auto_check:
-		get_tree().create_timer(1.5).timeout.connect(func(): updater.check(true))
+		get_tree().create_timer(0.4).timeout.connect(func(): updater.check(true))
 
 
 func _on_updater_state(new_state: int, message: String) -> void:

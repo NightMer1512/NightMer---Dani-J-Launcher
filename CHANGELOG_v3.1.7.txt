@@ -1,0 +1,8 @@
+JUMP IN THE NIGHT LAUNCHER — v3.1.7
+====================================
+
+- Versione launcher portata a 3.1.7 (launcher_core.gd, launcher_updater.gd, project.godot, README).
+- Schermata di caricamento iniziale (splash): logo sostituito con il nuovo marchio NightMer / Dani J (NJ neon).
+  - Nuovo asset: assets/images/nightmer_mark.png
+  - scripts/ui/splash_screen.gd carica nightmer_mark.png al posto di logo.png
+  - Home e sidebar restano invariate (logo ampio + launcher_mark).

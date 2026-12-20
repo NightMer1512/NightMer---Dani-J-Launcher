@@ -21,6 +21,13 @@ var launcher_last_check := 0         # data dell'ultimo controllo (secondi unix)
 var close_on_game_start := false
 var total_play_seconds := 0
 var last_game_launch := 0
+# finestra comoda: dove stava il launcher (monitor + posizione relativa al monitor), stato massimizzato,
+# modalità compatta. Ogni "place" è un Dictionary {"screen": Rect2i, "offset": Vector2i}.
+var window_place := {}
+var window_maximized := false
+var compact_mode := false
+var compact_place := {}
+var splash_enabled := true           # schermata iniziale animata (logo neon)
 
 
 func load_settings(default_install_dir: String) -> void:
@@ -40,8 +47,18 @@ func load_settings(default_install_dir: String) -> void:
 	close_on_game_start = bool(cfg.get_value("general", "close_on_game_start", false))
 	total_play_seconds = maxi(0, int(cfg.get_value("library", "total_play_seconds", 0)))
 	last_game_launch = maxi(0, int(cfg.get_value("library", "last_game_launch", 0)))
+	window_place = _dict(cfg.get_value("window", "place", {}))
+	window_maximized = bool(cfg.get_value("window", "maximized", false))
+	compact_mode = bool(cfg.get_value("window", "compact", false))
+	compact_place = _dict(cfg.get_value("window", "compact_place", {}))
+	splash_enabled = bool(cfg.get_value("graphics", "splash", true))
 	if install_dir.strip_edges() == "":
 		install_dir = default_install_dir
+
+
+# un valore letto dal file che non è un Dictionary (file vecchio o modificato a mano) diventa vuoto
+static func _dict(v) -> Dictionary:
+	return v if v is Dictionary else {}
 
 
 func save() -> bool:
@@ -56,6 +73,11 @@ func save() -> bool:
 	cfg.set_value("library", "total_play_seconds", total_play_seconds)
 	cfg.set_value("library", "last_game_launch", last_game_launch)
 	cfg.set_value("window", "size", window_size)
+	cfg.set_value("window", "place", window_place)
+	cfg.set_value("window", "maximized", window_maximized)
+	cfg.set_value("window", "compact", compact_mode)
+	cfg.set_value("window", "compact_place", compact_place)
+	cfg.set_value("graphics", "splash", splash_enabled)
 	cfg.set_value("launcher", "auto_check", launcher_auto_check)
 	cfg.set_value("launcher", "last_check", launcher_last_check)
 	return cfg.save(PATH) == OK

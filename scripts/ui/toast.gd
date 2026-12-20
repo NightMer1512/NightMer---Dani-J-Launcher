@@ -6,6 +6,7 @@ const P := preload("res://scripts/ui/ui_palette.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
 const M := preload("res://scripts/animations/ui_motion.gd")
 
+var enabled := true      # false = nessun avviso (vista compatta: lo stato è già sulla finestra)
 var _layer: Control
 var _stack: VBoxContainer
 var _current: Control
@@ -43,7 +44,7 @@ func error(text: String) -> void:
 
 
 func show_toast(text: String, kind: String = "info", seconds: float = 3.6) -> void:
-	if _stack == null:
+	if _stack == null or not enabled:
 		return
 	var color: Color = P.ACC_LIGHT
 	var icon_kind := "info"

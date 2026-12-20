@@ -1,0 +1,51 @@
+JUMP IN THE NIGHT LAUNCHER — v3.1.8
+
+NOVITÀ
+
+1) VERIFICA E RIPARA (Libreria)
+- Nuovo pulsante "Verifica e ripara" nella scheda del gioco, sotto Gioca / Apri cartella / Disinstalla.
+- Ricalcola l'impronta SHA-256 di ogni file del gioco e la confronta con quella salvata all'installazione.
+  - Tutto a posto: messaggio "Tutti i file sono integri", nessun download.
+  - File mancanti o danneggiati: il launcher scarica il pacchetto della stessa versione (con ripresa e
+    controllo SHA-256 dello ZIP) e sostituisce SOLO i file mancanti o diversi. Il resto del gioco non si tocca.
+- Nota: GitHub distribuisce il gioco come un unico ZIP, quindi il download è quello dell'intero pacchetto;
+  quello che cambia è che non si reinstalla tutto il gioco.
+- Se l'installazione è precedente alla v3.1.8 (nessuna impronta salvata) il confronto avviene direttamente
+  con lo ZIP della release, e le impronte vengono salvate per i controlli futuri.
+- Se è uscita una versione più nuova, il launcher lo dice e propone l'aggiornamento (che sostituisce tutto).
+- Da quando si installa o si aggiorna con la v3.1.8, il launcher salva files-manifest.json nella cartella
+  di installazione (viene tolto alla disinstallazione). Il calcolo delle impronte aggiunge un po' di tempo
+  all'installazione, proporzionale alla dimensione del gioco.
+- Non si può avviare con il gioco in esecuzione (i file sarebbero in uso).
+- Avanzamento, velocità di lettura e fase "Verifica" visibili nella pagina Download e nella Home.
+
+2) CONTROLLO DELLO SPAZIO SU DISCO
+- Finestra di installazione: sotto la cartella compare "Spazio necessario: circa X · Disponibile: Y",
+  che si aggiorna mentre cambi cartella. Se non basta diventa rossa e "Installa ora" non parte.
+- Lo stesso controllo avviene prima di ogni download (aggiornamento, ripresa, riparazione): se manca spazio
+  il download non parte e compare un avviso con quanto serve e quanto resta, e su quale disco.
+- La stima usa la dimensione dello ZIP (solo la parte ancora da scaricare) e il rapporto ZIP / file estratti
+  dell'ultima installazione (alla prima installazione: 2 volte lo ZIP), con un margine di sicurezza.
+  Se i dischi sono diversi (launcher e cartella del gioco) controlla entrambi.
+
+3) LOGO E SCHERMATA DI AVVIO
+- Logo NJ ripulito: tolto l'alone nero semitrasparente attorno alle lettere (che sporcava anche il bagliore
+  neon), reso più nitido e portato a 1024 x 1024. File: assets/images/nightmer_mark.png
+- Nuova scritta animata sotto il logo: "Benvenuto nel launcher di" + "NightMer - Dani J". Le lettere si
+  accendono una a una come tubi al neon, poi un'onda di luce le attraversa finché il launcher carica.
+  Per cambiare il testo: WELCOME_LINE e WELCOME_NAME in scripts/ui/splash_screen.gd.
+- La schermata di avvio dura almeno 3 secondi (prima 2) per far comporre la scritta; un clic la chiude comunque.
+- Con le animazioni spente (Impostazioni) la scritta compare subito, ferma.
+
+AGGIORNAMENTO VERSIONE
+- Versione launcher 3.1.8 (launcher_core.gd, launcher_updater.gd, project.godot, README).
+
+FILE MODIFICATI
+- scripts/core/launcher_core.gd, scripts/launcher_main.gd, scripts/ui/library_page.gd,
+  scripts/ui/install_dialog.gd, scripts/ui/splash_screen.gd, assets/images/nightmer_mark.png
+
+PROVE FATTE
+- Verifica, riparazione (file mancante, corrotto a pari dimensione, dimensione diversa), confronto completo
+  senza impronte e controllo spazio provati con Godot 4.4.1; riparazione completa provata con un download
+  reale da server locale. Provati anche schermata di avvio, Libreria e finestra di installazione.
+- NON provato su Windows con il vero ZIP di GitHub (qui tar.exe è sostituito da un equivalente).

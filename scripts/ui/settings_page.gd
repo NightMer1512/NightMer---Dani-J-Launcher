@@ -20,6 +20,7 @@ signal autostart_changed(on: bool)
 signal updates_changed(on: bool)
 signal close_on_launch_changed(on: bool)
 signal animations_changed(on: bool)
+signal splash_changed(on: bool)
 signal scale_changed(value: float)
 
 const P := preload("res://scripts/ui/ui_palette.gd")
@@ -38,6 +39,7 @@ var _autostart: Button
 var _updates: Button
 var _close_on_launch: Button
 var _anim: Button
+var _splash: Button
 var _scale: OptionButton
 var _reveal_items: Array[Control] = []
 
@@ -128,6 +130,8 @@ func _build() -> void:
 	# --- grafica
 	var gfx := _card("Grafica e animazioni", "spark", right)
 	_anim = _toggle_row(gfx, "Animazioni", "Transizioni tra le pagine, hover e micro-effetti.", func(on): animations_changed.emit(on))
+	gfx.add_child(B.hline())
+	_splash = _toggle_row(gfx, "Schermata iniziale animata", "Logo con effetto neon mentre il launcher controlla gli aggiornamenti.", func(on): splash_changed.emit(on))
 	gfx.add_child(B.hline())
 	var scale_row := B.hbox(10)
 	gfx.add_child(scale_row)
@@ -229,7 +233,7 @@ func set_change_enabled(on: bool, tip: String = "") -> void:
 	_change.tooltip_text = tip
 
 
-func set_values(autostart: bool, autostart_supported: bool, updates: bool, animations: bool, scale_value: float, close_on_launch: bool = false) -> void:
+func set_values(autostart: bool, autostart_supported: bool, updates: bool, animations: bool, scale_value: float, close_on_launch: bool = false, splash_on: bool = true) -> void:
 	_autostart.set_pressed_no_signal(autostart)
 	B._apply_switch_style(_autostart, autostart)
 	_autostart.disabled = not autostart_supported
@@ -241,6 +245,8 @@ func set_values(autostart: bool, autostart_supported: bool, updates: bool, anima
 	B._apply_switch_style(_close_on_launch, close_on_launch)
 	_anim.set_pressed_no_signal(animations)
 	B._apply_switch_style(_anim, animations)
+	_splash.set_pressed_no_signal(splash_on)
+	B._apply_switch_style(_splash, splash_on)
 	var idx := 1
 	for i in scale_values.size():
 		if absf(scale_values[i] - scale_value) < 0.01:

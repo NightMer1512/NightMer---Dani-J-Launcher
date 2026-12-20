@@ -7,6 +7,7 @@ extends Control
 #   open_folder_pressed()
 #   uninstall_pressed()
 #   check_pressed()
+#   verify_pressed()             Verifica e ripara: ricontrolla i file e ripristina quelli mancanti o danneggiati
 #   github_pressed()
 #   favorite_changed(value)      il preferito è stato cambiato e salvato
 
@@ -14,6 +15,7 @@ signal action_pressed()
 signal open_folder_pressed()
 signal uninstall_pressed()
 signal check_pressed()
+signal verify_pressed()
 signal github_pressed()
 signal favorite_changed(value: bool)
 
@@ -47,6 +49,7 @@ var _action: Button
 var _action_label: Label
 var _uninstall: Button
 var _open_folder: Button
+var _verify: Button
 var _fact_installed: Label
 var _fact_latest: Label
 var _fact_size: Label
@@ -323,6 +326,38 @@ func _build_game_card() -> Control:
 	unl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	unl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	unr.add_child(unl)
+
+	# Verifica e ripara: l'azione che serve quando il gioco "non parte più"
+	var repair_row := B.hbox(12)
+	info.add_child(repair_row)
+	_verify = Button.new()
+	_verify.custom_minimum_size = Vector2(0, 40)
+	B.style_secondary(_verify, 13, 11)
+	_verify.tooltip_text = "Ricontrolla i file del gioco (SHA-256) e riscarica solo quelli mancanti o danneggiati"
+	_verify.pressed.connect(func(): verify_pressed.emit())
+	M.press_feedback(_verify)
+	repair_row.add_child(_verify)
+	var vr := B.hbox(8)
+	vr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vr.alignment = BoxContainer.ALIGNMENT_CENTER
+	vr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_verify.add_child(vr)
+	var vic := CenterContainer.new()
+	vic.custom_minimum_size = Vector2(16, 16)
+	vic.add_child(B.icon("shield", 15, P.ACC_SOFT, 2.0))
+	vic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vr.add_child(vic)
+	var vl := B.label("Verifica e ripara", 13, P.TEXT, true)
+	vl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vr.add_child(vl)
+	_verify.custom_minimum_size.x = 176
+	var hint := B.label("Il gioco non parte più? Ricontrolla i file e ripristina quelli mancanti o danneggiati.", 11, P.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(120, 0)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	repair_row.add_child(hint)
 	return card
 
 
@@ -539,6 +574,8 @@ func set_actions(action_text: String, action_enabled: bool, can_open: bool, can_
 	_action.disabled = not action_enabled
 	_open_folder.disabled = not can_open
 	_uninstall.disabled = not can_uninstall
+	if _verify != null:
+		_verify.disabled = not can_uninstall   # stesse condizioni: gioco installato e launcher non occupato
 
 
 func set_uninstall_confirm(on: bool) -> void:

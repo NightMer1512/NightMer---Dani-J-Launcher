@@ -1,0 +1,50 @@
+JUMP IN THE NIGHT LAUNCHER — v3.1.6 (stessa versione) — tre nuove funzioni
+==========================================================================
+
+1. FINESTRA PIÙ COMODA                                  scripts/core/window_keeper.gd
+   - Posizione e monitor ricordati: il launcher si riapre dove l'hai lasciato, anche sul secondo
+     schermo. Si salvano il monitor (posizione + risoluzione) e lo scostamento rispetto al monitor.
+     Se il monitor non c'è più riparte centrato sul principale; non finisce mai fuori schermo.
+     Si ricorda anche se era massimizzato.
+   - Snap ai bordi (al rilascio del mouse trascinando la barra superiore):
+       bordo alto -> massimizza | bordo sinistro/destro -> metà schermo | angoli -> un quarto
+     Gli angoli diventano "metà schermo" se un quarto sarebbe più basso del minimo del launcher
+     (620 px: succede sugli schermi 1080p). Trascinando una finestra agganciata o massimizzata
+     torna alla dimensione di prima, sotto il cursore. Doppio clic sulla barra: massimizza/ripristina.
+   - Modalità compatta: pulsante nella barra superiore (prima icona) oppure Ctrl+M.
+     Finestra piccola con nome del gioco, stato, avanzamento del download e un solo pulsante
+     (Gioca / Installa / Aggiorna...). Ricorda la sua posizione e se era attiva alla chiusura.
+     "Installa" riapre da solo la vista completa (la finestra di installazione non ci sta).
+
+14. SCHERMATA INIZIALE ANIMATA                          scripts/ui/splash_screen.gd
+   - Il logo si accende come un neon (scatti, poi respiro lento) mentre il launcher controlla le
+     versioni. Sotto il logo compare l'esito: "Tutto aggiornato", "Aggiornamento disponibile",
+     "Sei offline...", ecc. Dura almeno 2 s (0,9 s con le animazioni spente) e al massimo 7 s.
+     Un clic o un tasto la chiude.
+   - Si spegne da Impostazioni -> Grafica e animazioni -> "Schermata iniziale animata".
+   - Il controllo degli aggiornamenti del launcher parte ora dopo 0,4 s (prima 1,5 s).
+
+RILEVAMENTO DEI CRASH                                   scripts/core/game_monitor.gd
+   - Il nucleo legge il codice di uscita del gioco (OS.get_process_exit_code, Godot 4.4+) e
+     lancia il nuovo segnale game_exited(codice, durata, avvio).
+   - Ogni sessione finisce in user://logs/game_sessions.log (data, versione, durata, codice).
+   - Codice diverso da 0 (e diverso da -1 = sconosciuto): compare la finestra "Il gioco si è
+     chiuso in modo imprevisto" con codice (spiegato per i casi comuni, es. 0xC0000005), durata
+     e versione, e tre scelte: Apri cartella dei log / Segnala il problema / Chiudi.
+     "Segnala" apre la pagina "nuova issue" di GitHub già compilata e la cartella dei log.
+   - Viene scritto un rapporto user://logs/crash_AAAAMMGG_HHMMSS.txt (ne restano 20) con i dati
+     della sessione e le ultime righe del godot.log del gioco, se ne trova uno scritto durante
+     la sessione.
+   - Il codice 1 può essere anche una chiusura forzata dal Task Manager: il testo lo dice.
+   - Con "Chiudi il launcher quando avvii il gioco" attivo il launcher non c'è più quando il
+     gioco si chiude, quindi non può rilevare il crash.
+
+ALTRE CORREZIONI
+   - Quando il gioco si chiudeva, il launcher emetteva di nuovo game_started: usciva un secondo
+     avviso "Jump in the Night avviato" e lo stato restava "Gioco avviato". Ora a fine gioco
+     lo stato si aggiorna correttamente.
+
+File nuovi: window_keeper.gd, game_monitor.gd, compact_view.gd, crash_dialog.gd, splash_screen.gd.
+File modificati: launcher_main.gd, launcher_core.gd, settings.gd (core), settings_page.gd,
+                 icon_set.gd (icone compact/expand/copy), toast.gd, README.txt.
+La versione resta 3.1.6.

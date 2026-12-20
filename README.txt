@@ -1,4 +1,4 @@
-NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.1.6 "NIGHTFALL"
+NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.1.8 "NIGHTFALL"
 ===============================================
 
 Riprogettazione grafica completa del launcher. La logica di gioco (download a blocchi,
@@ -8,6 +8,8 @@ verifica SHA-256, installazione protetta, aggiornamenti, avvio) è quella della 
 v3.1 "Nightfall" — palette viola/indaco luminoso su nero profondo, come da mockup
 fornito, e Home ridisegnata: logo e descrizione a sinistra, immagine del gioco in una
 cornice luminosa a destra, poi aggiornamenti, notizie e download.
+
+NOVITÀ: vedi CHANGELOG_NUOVE_FUNZIONI.txt (finestra comoda, schermata iniziale, rilevamento crash).
 
 COME APRIRLO
 ------------
@@ -24,6 +26,11 @@ STRUTTURA
   scripts/launcher_main.gd       coordinatore: finestra, pagine, segnali, testi di stato
   scripts/core/launcher_core.gd  logica: GitHub, download a blocchi, SHA-256, installazione
   scripts/core/settings.gd       impostazioni salvate + avvio automatico con Windows
+  scripts/core/window_keeper.gd  finestra: posizione/monitor ricordati, snap ai bordi, modalità compatta
+  scripts/core/game_monitor.gd   sessioni di gioco, codice di uscita, rapporti di crash (user://logs)
+  scripts/ui/compact_view.gd     vista compatta (Ctrl+M)
+  scripts/ui/crash_dialog.gd     finestra "Il gioco si è chiuso in modo imprevisto"
+  scripts/ui/splash_screen.gd    schermata iniziale con logo neon
   scripts/ui/ui_palette.gd       tutti i colori e le misure del launcher
   scripts/ui/ui_builder.gd       fabbrica di componenti (pannelli, icone vettoriali, pulsanti)
   scripts/ui/sidebar.gd          barra laterale con indicatore animato e pulsante rapido

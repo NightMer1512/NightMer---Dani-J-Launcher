@@ -13,14 +13,17 @@ signal graph_sample(dl: float, rd: float, wr: float)
 signal release_loaded(version: String, title: String, body: String)
 signal release_failed(reason: String)
 signal game_started()
+signal game_exited(exit_code: int, duration: int, start_unix: int)   # il gioco si è chiuso (codice -1 = sconosciuto)
 signal news_loaded(releases: Array)
 signal news_failed(reason: String)
+signal verify_finished(result: Dictionary)   # fine di "Verifica e ripara": ok, controllati, danneggiati, ripristinati, messaggio
+signal disk_space_low(message: String)       # spazio su disco insufficiente: il download non parte
 
 const SettingsScript := preload("res://scripts/core/settings.gd")
 
 const OWNER := "NightMer1512"
 const REPO := "only-upProject"
-const LAUNCHER_VERSION := "3.1.6"
+const LAUNCHER_VERSION := "3.1.8"
 
 # ---- il gioco
 const GAME_TITLE := "Jump in the Night"
@@ -30,6 +33,8 @@ const GAME_EXE := "Jump in the Night.exe"
 # ---- download
 const CHUNK_SIZE := 16 * 1024 * 1024            # dimensione di ogni blocco scaricato
 const HASH_FAILED := 1000
+const MANIFEST_FILE := "files-manifest.json"    # impronte SHA-256 dei file del gioco, salvate a ogni installazione
+const SPACE_MARGIN := 100 * 1024 * 1024         # margine di sicurezza (oltre al 5%) per il controllo dello spazio
 const HEADERS_API := ["User-Agent: JumpInTheNightLauncher", "Accept: application/vnd.github+json"]
 const HEADERS_DOWNLOAD := ["User-Agent: JumpInTheNightLauncher"]
 
@@ -74,8 +79,17 @@ var _io_last_size := 0
 var _zip_bytes := 0
 var _zip_ratio := 1.0
 var _game_pid := -1
+var _game_start_unix := 0
+var _game_start_msec := 0
 var _pid_timer := 0.0
 var _last_percent := -1.0
+var _op := ""                      # "" = installazione normale, "verify" = controllo file, "repair" = riparazione
+var _repair_targets: Array = []    # file da ripristinare (vuoto = confronto completo con lo ZIP)
+var _verify_done := 0              # byte controllati finora (scritto dal thread di verifica)
+var _verify_total := 0
+var _verify_speed_last := 0
+var _manifest_pending := {}        # impronte dei file appena estratti, scritte a installazione finita
+var _repair_stats := {}
 
 
 # ================================================================ AVVIO
@@ -146,6 +160,14 @@ func is_paused() -> bool:
 	return _paused
 
 
+func is_verifying() -> bool:
+	return state == State.EXTRACTING and _op == "verify"
+
+
+func is_repairing() -> bool:
+	return _op == "repair" and (state == State.DOWNLOADING or state == State.EXTRACTING or _paused)
+
+
 func game_running() -> bool:
 	return _game_pid > 0 and OS.is_process_running(_game_pid)
 
@@ -175,6 +197,9 @@ func _dir_size(path: String) -> int:
 
 func _set_state(new_state: State, message: String, button_text: String, enabled: bool) -> void:
 	state = new_state
+	if new_state == State.ERROR:
+		_op = ""
+		_repair_targets = []
 	state_changed.emit(int(new_state), message, button_text, enabled)
 
 
@@ -359,6 +384,15 @@ func primary_action() -> void:
 # si riparte dall'ultimo byte salvato. Se il server ignora "Range" si scarica il file intero.
 
 func start_download() -> void:
+	# prima di scaricare: c'è abbastanza spazio? (vale per installazione, aggiornamento, ripresa e riparazione)
+	var space := space_report(install_dir, _op == "repair")
+	if not space["ok"]:
+		_op = ""
+		_repair_targets = []
+		var label := "AGGIORNA" if is_installed() else "INSTALLA"
+		_set_state(State.NEEDS_UPDATE, str(space["text"]), label, true)
+		disk_space_low.emit(str(space["text"]))
+		return
 	_paused = false
 	_range_ok = true
 
@@ -392,6 +426,86 @@ func start_download() -> void:
 		_finish_download()  # il file era già stato scaricato per intero
 		return
 	_request_next_chunk()
+
+
+# ================================================================ CONTROLLO SPAZIO SU DISCO
+# Servono: lo ZIP (ancora da scaricare) + la cartella temporanea dove viene estratto (disco del launcher),
+# e la cartella finale del gioco (disco di installazione). Se è lo stesso disco la cartella temporanea viene
+# solo spostata (non copiata), quindi basta ZIP + file estratti; se sono dischi diversi si controllano entrambi.
+# Dimensione installata: stimata dal rapporto ZIP / file estratti dell'ultima installazione (se manca, 2x lo ZIP).
+
+func _known_ratio() -> float:
+	var f := FileAccess.open(history_path, FileAccess.READ)
+	if f == null:
+		return 0.0
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY or not data.has("ratio"):
+		return 0.0
+	return clampf(float(data["ratio"]), 0.05, 1.0)
+
+
+# byte liberi sul disco che contiene `path` (si risale alla prima cartella esistente); -1 = non lo so
+func free_space(path: String) -> int:
+	var p := path
+	while p != "" and not DirAccess.dir_exists_absolute(p):
+		var parent := p.get_base_dir()
+		if parent == p:
+			break
+		p = parent
+	var d := DirAccess.open(p)
+	if d == null:
+		return -1
+	var left := d.get_space_left()
+	return left if left >= 0 else -1
+
+
+func _same_volume(a: String, b: String) -> bool:
+	if OS.get_name() == "Windows":
+		return a.substr(0, 2).to_lower() == b.substr(0, 2).to_lower()
+	return true
+
+
+func _drive_name(path: String) -> String:
+	if OS.get_name() == "Windows" and path.length() >= 2 and path[1] == ":":
+		return path.substr(0, 2).to_upper()
+	return path
+
+
+# Restituisce: known (la dimensione è nota), ok, need / free (byte, del disco più in difficoltà) e text (messaggio pronto).
+func space_report(target_install_dir: String, repair: bool = false) -> Dictionary:
+	if expected_zip_size <= 0:
+		return {"known": false, "ok": true, "need": 0, "free": -1, "text": ""}
+	var remaining_zip := expected_zip_size - mini(_file_len(zip_path), expected_zip_size)
+	var ratio := _known_ratio()
+	var est_installed := int(expected_zip_size / ratio) if ratio > 0.0 else expected_zip_size * 2
+	var margin := int(est_installed * 0.05) + SPACE_MARGIN
+	var need_launcher := remaining_zip + est_installed + margin            # ZIP + cartella temporanea
+	var need_game := (0 if repair else est_installed) + margin             # cartella finale (in riparazione: solo i file da sostituire)
+
+	var launcher_path := ProjectSettings.globalize_path("user://")
+	var free_launcher := free_space(launcher_path)
+	var free_game := free_space(target_install_dir)
+
+	var checks: Array = []   # [necessario, libero, nome del disco, ruolo]
+	if _same_volume(launcher_path, target_install_dir):
+		checks.append([need_launcher, free_game if free_game >= 0 else free_launcher, _drive_name(target_install_dir), ""])
+	else:
+		checks.append([need_launcher, free_launcher, _drive_name(launcher_path), " (download temporaneo del launcher)"])
+		checks.append([need_game, free_game, _drive_name(target_install_dir), " (cartella di installazione)"])
+
+	var worst_need := 0
+	var worst_free := -1
+	for c in checks:
+		if int(c[1]) < 0:
+			continue   # spazio non leggibile: non blocco l'utente
+		if worst_free < 0 or int(c[1]) - int(c[0]) < worst_free - worst_need:
+			worst_need = int(c[0])
+			worst_free = int(c[1])
+		if int(c[1]) < int(c[0]):
+			var text := "Spazio su disco insufficiente: servono circa %s, ne restano %s sul disco %s%s. Libera spazio o scegli un'altra cartella." % [_fmt_size(int(c[0])), _fmt_size(maxi(int(c[1]), 0)), c[2], c[3]]
+			return {"known": true, "ok": false, "need": int(c[0]), "free": int(c[1]), "text": text}
+	return {"known": true, "ok": true, "need": worst_need, "free": worst_free,
+		"text": "Spazio necessario: circa %s · Disponibile: %s" % [_fmt_size(worst_need), _fmt_size(worst_free) if worst_free >= 0 else "?"]}
 
 
 func _reset_graphs() -> void:
@@ -504,6 +618,8 @@ func cancel_download() -> void:
 	DirAccess.remove_absolute(part_path)
 	DirAccess.remove_absolute(zip_path)
 	_paused = false
+	_op = ""
+	_repair_targets = []
 	_download_offset = 0
 	var label := "AGGIORNA" if is_installed() else "INSTALLA"
 	_set_state(State.NEEDS_UPDATE, "Download annullato", label, true)
@@ -513,14 +629,21 @@ func _process(delta: float) -> void:
 	if state == State.DOWNLOADING:
 		_process_download(delta)
 	elif state == State.EXTRACTING:
-		_process_extract(delta)
+		if _op == "verify":
+			_process_verify(delta)
+		else:
+			_process_extract(delta)
 	if _game_pid > 0:
 		_pid_timer += delta
 		if _pid_timer >= 1.0:
 			_pid_timer = 0.0
 			if not OS.is_process_running(_game_pid):
+				# il gioco è finito: si legge il codice di uscita (0 = chiusura normale)
+				var pid := _game_pid
 				_game_pid = -1
-				game_started.emit()
+				var code := OS.get_process_exit_code(pid)
+				var secs := int((Time.get_ticks_msec() - _game_start_msec) / 1000.0)
+				game_exited.emit(code, secs, _game_start_unix)
 
 
 func _process_download(delta: float) -> void:
@@ -585,7 +708,7 @@ func _load_ratio() -> float:
 	return clampf(float(data.get("ratio", 1.0)), 0.05, 1.0)
 
 
-func _file_sha256(path: String) -> String:
+func _file_sha256(path: String, track: bool = false) -> String:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return ""
@@ -593,8 +716,34 @@ func _file_sha256(path: String) -> String:
 	if hashing.start(HashingContext.HASH_SHA256) != OK:
 		return ""
 	while file.get_position() < file.get_length():
-		hashing.update(file.get_buffer(1024 * 1024))
+		var chunk := file.get_buffer(1024 * 1024)
+		hashing.update(chunk)
+		if track:
+			_verify_done += chunk.size()   # avanzamento della verifica (letto dal thread principale)
 	return hashing.finish().hex_encode()
+
+
+# elenco dei file sotto `root`, come percorsi relativi (con "/")
+func _list_files(root: String, rel: String = "") -> Array:
+	var out: Array = []
+	var base := root if rel == "" else root + "/" + rel
+	var dir := DirAccess.open(base)
+	if dir == null:
+		return out
+	for f in dir.get_files():
+		out.append(f if rel == "" else rel + "/" + f)
+	for d in dir.get_directories():
+		out.append_array(_list_files(root, d if rel == "" else rel + "/" + d))
+	return out
+
+
+# impronta SHA-256 e dimensione di ogni file sotto `root`
+func _hash_tree(root: String) -> Dictionary:
+	var out := {}
+	for rel in _list_files(root):
+		var p: String = root + "/" + str(rel)
+		out[rel] = {"sha": _file_sha256(p), "size": _file_len(p)}
+	return out
 
 
 # ================================================================ 3. VERIFICA E INSTALLAZIONE
@@ -619,6 +768,11 @@ func _extract_worker() -> void:
 			return
 	var output := []
 	var code := OS.execute("tar", ["-xf", zip_path, "-C", staging_dir], output, true)
+	if code == 0 and FileAccess.file_exists(staging_dir + "/" + GAME_FOLDER + "/" + GAME_EXE):
+		if _op == "repair":
+			_repair_apply_worker()
+		else:
+			_manifest_pending = _hash_tree(staging_dir + "/" + GAME_FOLDER)   # serviranno a "Verifica e ripara"
 	_extract_done.call_deferred(code)
 
 
@@ -636,6 +790,10 @@ func _extract_done(code: int) -> void:
 		_remove_dir_recursive(staging_dir)
 		last_error = "Installazione non riuscita. Riprova."
 		_set_state(State.ERROR, last_error, "RIPROVA", true)
+		return
+
+	if _op == "repair":
+		_finish_repair()
 		return
 
 	# installazione "a tappe": la versione precedente resta al sicuro finché la nuova non è a posto
@@ -664,6 +822,7 @@ func _extract_done(code: int) -> void:
 	if f:
 		f.store_string(latest_version)
 		f.close()
+	_write_manifest(latest_version)
 
 	var installed_bytes := _dir_size(install_dir)
 	var ratio := 1.0
@@ -679,6 +838,201 @@ func _extract_done(code: int) -> void:
 
 	_paused = false
 	_set_state(State.READY, "Installato! Versione %s" % latest_version, "PLAY", true)
+
+
+# ================================================================ VERIFICA E RIPARA
+# Dopo ogni installazione il launcher salva l'impronta SHA-256 di ogni file del gioco (files-manifest.json).
+# "Verifica e ripara" ricalcola le impronte e confronta:
+#   - tutto uguale  -> niente da fare, nessun download
+#   - file mancanti o diversi -> scarica lo ZIP della stessa versione (con ripresa), controlla lo SHA-256 dello ZIP
+#     e sostituisce SOLO i file mancanti o danneggiati: il resto del gioco non viene toccato.
+# GitHub distribuisce il gioco come un unico ZIP, quindi il download è quello dell'intero pacchetto.
+# Se l'installazione è precedente a questa funzione (nessuna impronta salvata) il confronto avviene con lo ZIP.
+
+func _write_manifest(version: String) -> void:
+	if _manifest_pending.is_empty():
+		return
+	var mf := FileAccess.open(install_dir + "/" + MANIFEST_FILE, FileAccess.WRITE)
+	if mf:
+		mf.store_string(JSON.stringify({"version": version, "files": _manifest_pending}))
+		mf.close()
+	_manifest_pending = {}
+
+
+func _load_manifest() -> Dictionary:
+	var f := FileAccess.open(install_dir + "/" + MANIFEST_FILE, FileAccess.READ)
+	if f == null:
+		return {}
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("files")) != TYPE_DICTIONARY or data["files"].is_empty():
+		return {}
+	if str(data.get("version", "")) != installed_version():
+		return {}   # impronte di un'altra versione: non valgono
+	return data
+
+
+func verify_installation() -> void:
+	if is_busy() or not is_installed():
+		return
+	if game_running():
+		verify_finished.emit({"ok": false, "message": "Chiudi il gioco prima di controllare i file."})
+		return
+	_op = "verify"
+	_verify_done = 0
+	_verify_total = 0
+	_verify_speed_last = 0
+	_speed_timer = 0.0
+	_last_percent = -1.0
+	_reset_graphs()
+	_set_state(State.EXTRACTING, "Controllo dei file del gioco...", "VERIFICA...", false)
+	_emit_verify_progress(true)
+	thread = Thread.new()
+	thread.start(_verify_worker)
+
+
+func _verify_worker() -> void:
+	var result := {"ok": true, "checked": 0, "bad": [], "missing": 0, "corrupt": 0, "no_manifest": false}
+	var manifest := _load_manifest()
+	if manifest.is_empty():
+		result["no_manifest"] = true
+		_verify_done_cb.call_deferred(result)
+		return
+	var files: Dictionary = manifest["files"]
+	var live := install_dir + "/" + GAME_FOLDER
+	var total := 0
+	for rel in files:
+		total += int(files[rel].get("size", 0))
+	_verify_total = total
+	var bad: Array = []
+	for rel in files:
+		var expected: int = int(files[rel].get("size", 0))
+		var path: String = live + "/" + str(rel)
+		if not FileAccess.file_exists(path):
+			result["missing"] += 1
+			bad.append(rel)
+			_verify_done += expected
+		elif _file_len(path) != expected:
+			result["corrupt"] += 1
+			bad.append(rel)
+			_verify_done += expected
+		elif _file_sha256(path, true).to_lower() != str(files[rel].get("sha", "")).to_lower():
+			result["corrupt"] += 1
+			bad.append(rel)
+	result["bad"] = bad
+	result["checked"] = files.size()
+	_verify_done_cb.call_deferred(result)
+
+
+func _verify_done_cb(result: Dictionary) -> void:
+	thread.wait_to_finish()
+	_op = ""
+	var bad: Array = result["bad"]
+	var no_manifest: bool = result["no_manifest"]
+	if bad.is_empty() and not no_manifest:
+		var msg := "Tutti i file sono integri (%d controllati)" % int(result["checked"])
+		_set_state(State.READY, msg, "PLAY", true)
+		verify_finished.emit({"ok": true, "checked": int(result["checked"]), "bad": 0, "message": msg})
+		return
+
+	var problems := ""
+	if no_manifest:
+		problems = "Il gioco non è mai stato verificato: confronto i file con il pacchetto originale"
+	else:
+		problems = "%d file da ripristinare (%d mancanti, %d danneggiati)" % [bad.size(), int(result["missing"]), int(result["corrupt"])]
+
+	# per riparare serve il pacchetto della stessa versione installata
+	if latest_version == "" or download_url == "":
+		var offline := "%s, ma non riesco a collegarmi a GitHub. Controlla la connessione e riprova." % problems
+		_set_state(State.READY, offline, "PLAY", true)
+		verify_finished.emit({"ok": false, "bad": bad.size(), "message": offline})
+		return
+	if installed_version() != latest_version:
+		var upd := "%s. L'aggiornamento alla %s li sostituirà." % [problems, latest_version]
+		_set_state(State.NEEDS_UPDATE, upd, "AGGIORNA", true)
+		verify_finished.emit({"ok": false, "bad": bad.size(), "update_needed": true, "message": upd})
+		return
+
+	_op = "repair"
+	_repair_targets = [] if no_manifest else bad
+	verify_finished.emit({"ok": false, "repairing": true, "bad": bad.size(), "message": problems + ". Scarico solo ciò che serve."})
+	start_download()
+
+
+# thread: confronta i file estratti con quelli installati e copia solo i mancanti / diversi
+func _repair_apply_worker() -> void:
+	var staged := staging_dir + "/" + GAME_FOLDER
+	var live := install_dir + "/" + GAME_FOLDER
+	var targets := {}
+	for t in _repair_targets:
+		targets[t] = true
+	var compare_all := _repair_targets.is_empty()
+	var manifest := {}
+	var fixed := 0
+	var failed := 0
+	for rel in _list_files(staged):
+		var sp: String = staged + "/" + str(rel)
+		var sha := _file_sha256(sp)
+		var size := _file_len(sp)
+		manifest[rel] = {"sha": sha, "size": size}
+		var dest: String = live + "/" + str(rel)
+		var need: bool = targets.has(rel)
+		if compare_all:
+			need = not FileAccess.file_exists(dest) or _file_len(dest) != size or _file_sha256(dest) != sha
+		if not need:
+			continue
+		DirAccess.make_dir_recursive_absolute(dest.get_base_dir())
+		if DirAccess.copy_absolute(sp, dest) == OK and _file_len(dest) == size:
+			fixed += 1
+		else:
+			failed += 1
+	_manifest_pending = manifest
+	_repair_stats = {"fixed": fixed, "failed": failed, "total": manifest.size()}
+
+
+func _finish_repair() -> void:
+	_op = ""
+	_repair_targets = []
+	_remove_dir_recursive(staging_dir)
+	DirAccess.remove_absolute(zip_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://update-url.txt"))
+	var fixed := int(_repair_stats.get("fixed", 0))
+	var failed := int(_repair_stats.get("failed", 0))
+	if failed == 0:
+		_write_manifest(installed_version())
+	_manifest_pending = {}
+	_paused = false
+	if failed > 0:
+		var msg := "Non sono riuscito a ripristinare %d file (forse sono in uso). Chiudi il gioco e riprova." % failed
+		_set_state(State.ERROR, msg, "RIPROVA", true)
+		verify_finished.emit({"ok": false, "repaired": fixed, "failed": failed, "message": msg})
+		return
+	var done := "Riparazione completata: %d file ripristinati" % fixed if fixed > 0 else "Tutti i file sono integri"
+	_set_state(State.READY, done, "PLAY", true)
+	verify_finished.emit({"ok": true, "repaired": fixed, "failed": 0, "message": done})
+
+
+func _process_verify(delta: float) -> void:
+	_emit_verify_progress(false)
+	_speed_timer += delta
+	if _speed_timer < 1.0:
+		return
+	var rd := maxf(float(_verify_done - _verify_speed_last), 0.0) / 1048576.0 / _speed_timer
+	_verify_speed_last = _verify_done
+	_speed_timer = 0.0
+	graph_sample.emit(0.0, rd, 0.0)
+	speeds.emit("0.0 MB/s", "%.1f MB/s" % rd, "0.0 MB/s")
+
+
+func _emit_verify_progress(force: bool) -> void:
+	var total := _verify_total
+	var percent := 0.0
+	var size_text := "Preparazione..."
+	if total > 0:
+		percent = clampf(_verify_done * 100.0 / total, 0.0, 100.0)
+		size_text = "%s di %s" % [_fmt_size(_verify_done), _fmt_size(total)]
+	if force or absf(percent - _last_percent) >= 0.2:
+		_last_percent = percent
+		progress.emit(percent, "Controllo dei file del gioco", size_text)
 
 
 # collegamento sul desktop (solo Windows)
@@ -707,6 +1061,8 @@ func launch_game() -> bool:
 		_set_state(State.ERROR, last_error, "RIPROVA", true)
 		return false
 	_game_pid = pid
+	_game_start_unix = int(Time.get_unix_time_from_system())
+	_game_start_msec = Time.get_ticks_msec()
 	game_started.emit()
 	return true
 
@@ -718,6 +1074,7 @@ func uninstall() -> void:
 	_remove_dir_recursive(install_dir + "/" + GAME_FOLDER)
 	_remove_dir_recursive(install_dir + "/.previous-game")
 	DirAccess.remove_absolute(version_file())
+	DirAccess.remove_absolute(install_dir + "/" + MANIFEST_FILE)
 	DirAccess.remove_absolute(install_dir)  # si cancella solo se è vuota
 	DirAccess.make_dir_recursive_absolute(install_dir)
 	check_for_updates()
