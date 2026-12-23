@@ -16,6 +16,12 @@ const STROKE_SMALL := 2.6
 # nome usato nel launcher -> nome Lucide
 const MAP := {
 	"home": "house",
+	"exit": "log-out",
+	"runner": "runner",
+	"bars": "bars",
+	"github": "github",
+	"youtube": "youtube",
+	"xsocial": "xsocial",
 	"library": "gamepad-2",
 	"gamepad": "gamepad-2",
 	"download": "download",
@@ -82,9 +88,15 @@ const MAP := {
 }
 
 # icone con riempimento pieno invece del solo contorno
-const FILLED := ["pause", "stop", "star", "play"]
+const FILLED := ["bars", "github", "youtube", "xsocial", "pause", "stop", "star", "play"]
 
 const D := {
+	"log-out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/> <path d="m16 17 5-5-5-5"/> <path d="M21 12H9"/>',
+	"runner": '<circle cx="15" cy="4" r="1.6"/> <path d="m5 9 4-2.500 4 1 2 4 4 1"/> <path d="m12.500 8-2.500 6 4 3-1 5"/> <path d="m10 14-2 4-4 1"/>',
+	"bars": '<path stroke="none" d="M3 14h4v7H3zM10 9h4v12h-4zM17 3h4v18h-4z"/>',
+	"github": '<path stroke="none" transform="scale(1.5)" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>',
+	"youtube": '<path stroke="none" fill-rule="evenodd" d="M5 4.500h14a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4v-7a4 4 0 0 1 4-4zM10 8.500v7l6-3.500z"/>',
+	"xsocial": '<path stroke="none" fill-rule="evenodd" d="M2 2h6.500l4.800 6.600L18.900 2H21l-6.700 7.900L22.500 22H16l-5.100-7.200L4.700 22H2.600l7.300-8.500zM5.200 3.400l11.500 17.200h2.600L7.800 3.400z"/>',
 	"arrow-right": '<path d="M5 12h14"/> <path d="m12 5 7 7-7 7"/>',
 	"bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
 	"calendar": '<path d="M8 2v3"/> <path d="M16 2v3"/> <rect x="3" y="3" width="18" height="18" rx="2"/> <path d="M3 9h18"/>',

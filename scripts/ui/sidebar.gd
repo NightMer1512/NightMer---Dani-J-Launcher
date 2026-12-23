@@ -4,10 +4,8 @@ extends Control
 #
 # Segnali:
 #   page_selected(index)   l'utente ha scelto una pagina (0 Home, 1 Libreria, 2 Download, 3 Impostazioni)
-#   quick_play_pressed()   l'utente ha premuto il pulsante rapido in fondo
 
 signal page_selected(index: int)
-signal quick_play_pressed()
 
 const P := preload("res://scripts/ui/ui_palette.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
@@ -37,9 +35,6 @@ var _dl_badge: PanelContainer
 var _dl_badge_label: Label
 var _status_dot: PanelContainer
 var _status_label: Label
-var _quick: Button
-var _quick_icon: Control
-var _quick_label: Label
 var _playtime_label: Label
 var current := 0
 
@@ -60,62 +55,18 @@ func _build() -> void:
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	# alone rosso in alto dietro il marchio
-	var glow := B.glow(Color(0.50, 0.17, 0.95, 0.32), Vector2(0.5, 0.35), 0.5)
-	add_child(glow)
-	glow.position = Vector2(-70, -60)
-	glow.size = Vector2(400, 360)
-	M.breathe(glow, 0.5, 1.0, 4.5)
-
-	# striscia luminosa diagonale decorativa in basso
-	var slash := ColorRect.new()
-	slash.color = Color(0.68, 0.46, 1.0, 0.12)
-	slash.size = Vector2(420, 3)
-	slash.position = Vector2(-60, 742)
-	slash.rotation_degrees = -32.0
-	slash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(slash)
-
 	var col := B.vbox(0)
 	add_child(col)
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 0)
 
-	# ---- marchio
-	var brand := B.hbox(12)
-	brand.alignment = BoxContainer.ALIGNMENT_CENTER
-	var brand_margin := B.margin(12, 26, 12, 10)
-	brand_margin.add_child(brand)
+	# ---- marchio grande e centrato
+	var brand_margin := B.margin(40, 26, 40, 30)
 	col.add_child(brand_margin)
-
-	var mark_holder := Control.new()
-	mark_holder.custom_minimum_size = Vector2(68, 48)
-	var mark_glow := B.glow(Color(0.62, 0.30, 1.0, 0.60), Vector2(0.5, 0.5), 0.5)
-	mark_glow.position = Vector2(-12, -14)
-	mark_glow.size = Vector2(92, 76)
-	mark_holder.add_child(mark_glow)
 	var mark := B.texture("res://assets/images/launcher_mark.png", false)
-	mark.size = Vector2(68, 48)
-	# filtro lineare con mipmap: il logo ridotto resta liscio, senza pixel o scalettature
+	mark.custom_minimum_size = Vector2(150, 100)
 	mark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	mark_holder.add_child(mark)
-	mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	brand.add_child(mark_holder)
-
-	var texts := B.vbox(1)
-	texts.alignment = BoxContainer.ALIGNMENT_CENTER
-	texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var t1 := B.fl(P.F_LOGO, "NightMer - Dani J", 14, P.TEXT, true)
-	var t2 := B.fl(P.F_LOGO, "Game Studio", 12, P.ACC_LIGHT, true)
-	texts.add_child(t1)
-	texts.add_child(t2)
-	brand.add_child(texts)
-
-	var brand_line := B.margin(14, 14, 14, 12)
-	brand_line.add_child(B.hline(P.LINE))
-	col.add_child(brand_line)
-
+	brand_margin.add_child(mark)
 
 	# ---- voci di navigazione (con indicatore animato dietro)
 	var nav_wrap := Control.new()
@@ -123,14 +74,14 @@ func _build() -> void:
 	nav_wrap.custom_minimum_size = Vector2(0, 280)
 	col.add_child(nav_wrap)
 	_nav_wrap = nav_wrap
-	_nav_caption = B.eyebrow("Menu")
+	_nav_caption = B.eyebrow("")
 	_nav_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_nav_caption.size = Vector2(P.SIDEBAR_W - 28, 18)
 	nav_wrap.add_child(_nav_caption)
 
 	_indicator = Panel.new()
 	_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var isb := B.box(Color(P.ACC_LIGHT, 0.13), 12, Color(P.ACC_LIGHT, 0.55), 1)
+	var isb := B.box(Color(P.ACC, 0.55), 10, Color(P.ACC_LIGHT, 0.55), 1)
 	isb.shadow_color = Color(P.ACC, 0.45)
 	isb.shadow_size = 16
 	_indicator.add_theme_stylebox_override("panel", isb)
@@ -146,7 +97,6 @@ func _build() -> void:
 		var b := _nav_button(item["label"], item["icon"])
 		nav.add_child(b)
 		b.pressed.connect(func(): _on_nav(item["id"]))
-
 	# ---- piede: stato download, versione, pulsante rapido
 	var foot := B.margin(14, 10, 14, 16)
 	col.add_child(foot)
@@ -172,46 +122,28 @@ func _build() -> void:
 	_dl_badge = dl_card
 	M.pulse(dl_ic)
 
-	var status_row := B.hbox(8)
-	fv.add_child(status_row)
-	_status_dot = B.dot(P.MUTED, 8)
-	status_row.add_child(_status_dot)
-	_status_label = B.label("Controllo...", 12, P.MUTED)
-	status_row.add_child(_status_label)
-
-	fv.add_child(B.hline(P.LINE))
-
-	var play := B.hbox(6)
-	fv.add_child(play)
-	play.add_child(B.label("Tempo di gioco", 11, P.MUTED_DIM))
-	var play_fill := Control.new()
-	play_fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	play.add_child(play_fill)
-	_playtime_label = B.fl(P.F_NUM_MED, "0 s", 11, P.TEXT_2, true)
-	play.add_child(_playtime_label)
-
-	var meta := B.hbox(6)
-	fv.add_child(meta)
-	meta.add_child(B.label("Versione launcher", 11, P.MUTED_DIM))
-	var fill := Control.new()
-	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	meta.add_child(fill)
-	meta.add_child(B.fl(P.F_NUM_MED, LAUNCHER_VERSION, 11, P.TEXT_2, true))
-
-	_quick = Button.new()
-	B.style_secondary(_quick, 13, 10)
-	_quick.custom_minimum_size = Vector2(0, 42)
-	fv.add_child(_quick)
-	_quick.pressed.connect(func(): quick_play_pressed.emit())
-	_quick_label = B.fl(P.F_BTN, "Installa", 13, P.TEXT, true)
-	_quick_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_quick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_quick_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_quick.add_child(_quick_label)
-	_quick_icon = B.icon("download", 15, P.ACC_SOFT, 2.0)
-	_quick.add_child(_quick_icon)
-	_quick_icon.position = Vector2(16, 13)
-	M.hover_scale(_quick, 1.02)
+	var chip := PanelContainer.new()
+	var cs := B.box(Color(P.ACC, 0.12), 12, Color(P.ACC_LIGHT, 0.34), 1)
+	cs.content_margin_left = 10
+	cs.content_margin_right = 12
+	cs.content_margin_top = 9
+	cs.content_margin_bottom = 9
+	chip.add_theme_stylebox_override("panel", cs)
+	fv.add_child(chip)
+	var row := B.hbox(10)
+	chip.add_child(row)
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", B.box(Color(P.ACC, 0.30), 9))
+	pc.custom_minimum_size = Vector2(36, 36)
+	var center := CenterContainer.new()
+	pc.add_child(center)
+	center.add_child(B.icon("pc", 20, P.ACC_SOFT, 2.0))
+	row.add_child(pc)
+	var texts := B.vbox(0)
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(texts)
+	texts.add_child(B.label("Versione launcher", 11, P.MUTED))
+	texts.add_child(B.label("v%s" % LAUNCHER_VERSION, 15, P.TEXT, true))
 
 
 func _nav_button(text: String, icon_kind: String) -> Button:
@@ -230,12 +162,12 @@ func _nav_button(text: String, icon_kind: String) -> Button:
 	b.add_child(bar)
 	_bars.append(bar)
 	# icona + testo, centrati insieme nella voce
-	var row := B.hbox(12)
+	var row := B.hbox(18)
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.offset_left = 22
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(row)
-	var ic := B.icon(icon_kind, 20, P.MUTED, 2.0)
+	var ic := B.icon(icon_kind, 24, P.MUTED, 2.0)
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(ic)
 	_icons.append(ic)
@@ -268,8 +200,8 @@ func _nav_button(text: String, icon_kind: String) -> Button:
 func _layout_nav() -> void:
 	if _nav == null or _nav_wrap == null:
 		return
-	var y0 := 30.0
-	_nav_caption.position = Vector2(14, y0 - 30.0)
+	var y0 := 0.0
+	_nav_caption.visible = false
 	_nav.position = Vector2(14, y0)
 	_indicator.position.x = 14.0
 	_move_indicator(_buttons[current], false)
@@ -342,17 +274,6 @@ func set_download_badge(visible_badge: bool, text: String = "Download in corso")
 	var badge = _buttons[2].get_meta("badge", null)
 	if badge != null:
 		badge.visible = visible_badge
-
-
-func set_quick(text: String, icon_kind: String) -> void:
-	if _quick_label == null:
-		return
-	_quick_label.text = text
-	_quick_icon.queue_free()
-	_quick_icon = B.icon(icon_kind, 15, P.ACC_SOFT, 2.0)
-	_quick.add_child(_quick_icon)
-	_quick_icon.position = Vector2(16, 13)
-	_quick_label.position.x = 0
 
 
 # tempo di gioco totale nel piede della sidebar

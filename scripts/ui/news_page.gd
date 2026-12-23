@@ -21,6 +21,7 @@ signal github_pressed(url: String)
 
 const P := preload("res://scripts/ui/ui_palette.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
+const IconSet := preload("res://scripts/ui/icon_set.gd")
 const M := preload("res://scripts/animations/ui_motion.gd")
 
 const MONTHS_IT := ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
@@ -104,6 +105,7 @@ func _build() -> void:
 
 	_refresh = Button.new()
 	_refresh.text = "Aggiorna"
+	_button_icon(_refresh, "refresh")
 	_refresh.custom_minimum_size = Vector2(0, 44)
 	_refresh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	B.style_secondary(_refresh, 13, 12)
@@ -138,6 +140,7 @@ func _build_list_panel() -> Control:
 	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(accent)
+	top.add_child(_small_icon("news", 17, P.ACC_SOFT))
 	top.add_child(B.fl(P.F_TITLE, "Versioni", 16, P.TEXT, true))
 	var fill := Control.new()
 	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -178,6 +181,7 @@ func _build_detail_panel() -> Control:
 
 	var trow := B.hbox(12)
 	v.add_child(trow)
+	trow.add_child(_small_icon("gamepad", 30, P.ACC_BRIGHT))
 	_title = B.fl(P.F_GAME, "", 28, P.TEXT, true)
 	_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	trow.add_child(_title)
@@ -189,6 +193,7 @@ func _build_detail_panel() -> Control:
 	trow.add_child(tfill)
 	_github = Button.new()
 	_github.text = "Apri su GitHub"
+	_button_icon(_github, "github")
 	_github.custom_minimum_size = Vector2(0, 38)
 	_github.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	B.style_secondary(_github, 12, 10)
@@ -344,9 +349,13 @@ func _make_item(index: int, is_latest: bool) -> Button:
 	var v := B.vbox(5)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	m.add_child(v)
-	v.add_child(B.fl(P.F_TITLE, str(r.get("tag", "")), 16, P.TEXT, true))
+	var tag_row := B.hbox(8)
+	v.add_child(tag_row)
+	tag_row.add_child(_small_icon("spark" if is_latest else "done", 16, P.ACC_SOFT))
+	tag_row.add_child(B.fl(P.F_TITLE, str(r.get("tag", "")), 16, P.TEXT, true))
 	var row := B.hbox(6)
 	v.add_child(row)
+	row.add_child(_small_icon("calendar", 12, P.MUTED))
 	var date_label := B.fl(P.F_NUM_REG, format_date(str(r.get("date", ""))), 11, P.MUTED)
 	date_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(date_label)
@@ -433,6 +442,21 @@ func show_message(title: String, text: String) -> void:
 		return
 	_empty_title.text = title
 	_empty_text.text = text
+
+
+static func _small_icon(kind: String, sz: float, color: Color) -> CenterContainer:
+	var c := CenterContainer.new()
+	c.custom_minimum_size = Vector2(sz, sz)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(B.icon(kind, sz, color, 2.0))
+	return c
+
+
+static func _button_icon(b: Button, kind: String) -> void:
+	b.icon = IconSet.texture(kind, 18.0)
+	b.add_theme_constant_override("icon_max_width", 17)
+	b.add_theme_constant_override("h_separation", 8)
 
 
 static func _ignore_mouse(node: Node) -> void:

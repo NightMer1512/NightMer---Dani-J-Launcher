@@ -48,6 +48,7 @@ var window_keeper: Node
 var _layout_root: Control
 var _last_crash := {}
 var file_dialog: FileDialog
+var home_art: Control     # sfondo della Home, arriva fino al bordo superiore della finestra
 var pages: Array[Control] = []
 var navs: Array[Button] = []
 
@@ -119,7 +120,7 @@ func _ready() -> void:
 	var cached_news: Array = core.load_news_cache()
 	news_page.set_releases(cached_news, core.installed_version() if core.is_installed() else "")
 	if not cached_news.is_empty():
-		home.set_news_date(NewsPage.format_date(str(cached_news[0].get("date", ""))))
+		_show_home_news(cached_news)
 	core.start()
 	_fetch_news(true)
 
@@ -233,6 +234,35 @@ func _build_background() -> void:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lines.add_child(c)
 
+	home_art = Control.new()
+	home_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(home_art)
+	home_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	home_art.offset_left = P.SIDEBAR_W
+	var art := B.texture("res://assets/images/hero.jpg")   # stesso scatto delle notizie
+	var window_clip := Control.new()
+	window_clip.clip_contents = true
+	window_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home_art.add_child(window_clip)
+	window_clip.anchor_right = 1.0
+	window_clip.anchor_bottom = 0.70
+	window_clip.add_child(art)
+	# allineata in alto (testa e mano restano intere) e spostata a sinistra del riquadro notizie
+	art.anchor_right = 1.0
+	art.offset_left = -140
+	art.offset_bottom = 754
+	home_art.clip_contents = true
+	# sfumature: a sinistra per leggere logo e testi, in basso per fondersi con il fondo
+	var side := B.gradient(Color(P.BG, 0.88), Color(P.BG, 0.0), Vector2(0.0, 0.5), Vector2(0.55, 0.5))
+	home_art.add_child(side)
+	side.anchor_right = 1.0
+	side.anchor_bottom = 0.70
+	var fade := B.gradient(Color(P.BG, 0.0), P.BG, Vector2(0.5, 0.0), Vector2(0.5, 1.0))
+	home_art.add_child(fade)
+	fade.anchor_top = 0.46
+	fade.anchor_right = 1.0
+	fade.anchor_bottom = 0.701
+
 
 # ================================================================ STRUTTURA
 
@@ -246,7 +276,6 @@ func _build_layout() -> void:
 	sidebar = Sidebar.new()
 	root.add_child(sidebar)
 	sidebar.page_selected.connect(func(i): show_page(i))
-	sidebar.quick_play_pressed.connect(_on_quick)
 
 	var main := VBoxContainer.new()
 	main.add_theme_constant_override("separation", 0)
@@ -429,6 +458,7 @@ func show_page(index: int, animate: bool = true, record: bool = true) -> void:
 			page.visible = false
 	# la pagina Novità è un'estensione della Home: nella sidebar resta evidenziata la Home
 	sidebar.set_active(0 if index == NEWS_PAGE else index, animate)
+	home_art.visible = index == 0
 	if index == 4:
 		_refresh_settings_page()
 	elif index == NEWS_PAGE:
@@ -459,7 +489,16 @@ func _on_news_loaded(releases: Array) -> void:
 	news_page.set_releases(releases, core.installed_version() if core.is_installed() else "")
 	news_page.set_status("Aggiornato ora", P.SUCCESS)
 	if not releases.is_empty():
-		home.set_news_date(NewsPage.format_date(str(releases[0].get("date", ""))))
+		_show_home_news(releases)
+
+
+func _show_home_news(releases: Array) -> void:
+	var a: Dictionary = releases[0]
+	home.set_news_date(NewsPage.format_date(str(a.get("date", ""))))
+	home.set_news(str(a.get("name", a.get("tag", ""))), str(a.get("body", "")))
+	if releases.size() > 1:
+		var b: Dictionary = releases[1]
+		home.set_second_news(str(b.get("name", b.get("tag", ""))), str(b.get("body", "")), NewsPage.format_date(str(b.get("date", ""))))
 
 
 func _on_news_failed(reason: String) -> void:
@@ -469,13 +508,6 @@ func _on_news_failed(reason: String) -> void:
 	else:
 		news_page.set_status(reason, P.ERROR)
 		news_page.show_message("Impossibile caricare le novità", reason)
-
-
-func _on_quick() -> void:
-	if core.state == Core.State.READY:
-		core.launch_game()
-	else:
-		_on_primary_action()
 
 
 # ================================================================ AZIONI PRINCIPALI
@@ -727,7 +759,6 @@ func _on_state_changed(new_state: int, message: String, button_text: String, ena
 	compact.set_active(active)
 	downloads.set_pause_state(core.is_paused(), new_state == Core.State.DOWNLOADING or core.is_paused())
 	sidebar.set_download_badge(active)
-	_refresh_quick(button_text)
 	_refresh_download_card(new_state, message)
 	_refresh_settings_page()
 	_update_recent()
@@ -748,20 +779,6 @@ func _on_state_changed(new_state: int, message: String, button_text: String, ena
 				if not core.is_verifying():
 					toasts.info("Verifica e installazione in corso...")
 	_reveal_done = true
-
-
-func _refresh_quick(button_text: String) -> void:
-	match button_text:
-		"PLAY":
-			sidebar.set_quick("Gioca", "play")
-		"AGGIORNA":
-			sidebar.set_quick("Aggiorna", "download")
-		"RIPRENDI":
-			sidebar.set_quick("Riprendi", "download")
-		"RIPROVA":
-			sidebar.set_quick("Riprova", "refresh")
-		_:
-			sidebar.set_quick("Installa", "download")
 
 
 func _refresh_download_card(new_state: int, message: String) -> void:
