@@ -471,6 +471,12 @@ static func round_button(kind: String, size: int, color: Color = P.TEXT_2) -> Bu
 
 
 # pulsante della finestra (riduci / massimizza / chiudi): quadrato arrotondato, icona centrata
+static func button_icon(b: Button, kind: String) -> void:
+	b.icon = IconSet.texture(kind, 16.0)
+	b.add_theme_constant_override("icon_max_width", 16)
+	b.add_theme_constant_override("h_separation", 8)
+
+
 static func window_button(kind: String, danger: bool = false) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(38, 30)

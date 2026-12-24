@@ -1,0 +1,6 @@
+JUMP IN THE NIGHT LAUNCHER — v3.2
+
+- In alto a destra restano tre pulsanti: riduci a icona, massimizza/ripristina, chiudi (la modalità compatta è su Ctrl+M).
+- Nuove icone in Impostazioni, Download e Aggiornamenti.
+- Novità: rimossa l'etichetta "Installata".
+- Libreria: rimossi "Controlla aggiornamenti" e "Apri la pagina del progetto"; nuove icone nei filtri, nei dettagli e nell'attività.

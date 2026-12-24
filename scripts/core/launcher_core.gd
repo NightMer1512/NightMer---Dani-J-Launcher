@@ -23,7 +23,7 @@ const SettingsScript := preload("res://scripts/core/settings.gd")
 
 const OWNER := "NightMer1512"
 const REPO := "only-upProject"
-const LAUNCHER_VERSION := "3.1.9"
+const LAUNCHER_VERSION := "3.2"
 
 # ---- il gioco
 const GAME_TITLE := "Jump in the Night"

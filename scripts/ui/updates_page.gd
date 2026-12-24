@@ -81,6 +81,7 @@ func _build() -> void:
 	_check = Button.new()
 	_check.text = "Controlla ora"
 	B.style_secondary(_check, 13, 10)
+	B.button_icon(_check, "refresh")
 	_check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_check.pressed.connect(func(): check_pressed.emit())
 	head.add_child(_check)
@@ -125,12 +126,14 @@ func _build() -> void:
 	_cancel.text = "Annulla"
 	_cancel.custom_minimum_size = Vector2(100, 46)
 	B.style_secondary(_cancel, 13, 11)
+	B.button_icon(_cancel, "close")
 	_cancel.visible = false
 	_cancel.pressed.connect(func(): cancel_pressed.emit())
 	actions.add_child(_cancel)
 	_primary = Button.new()
 	_primary.custom_minimum_size = Vector2(210, 46)
 	B.style_primary(_primary, 14, 11)
+	B.button_icon(_primary, "update")
 	_primary.pressed.connect(_on_primary)
 	M.press_feedback(_primary)
 	M.hover_scale(_primary, 1.02)

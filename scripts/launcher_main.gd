@@ -48,6 +48,7 @@ var window_keeper: Node
 var _layout_root: Control
 var _last_crash := {}
 var file_dialog: FileDialog
+var lib_dim: ColorRect     # velo che scurisce lo sfondo nella Libreria
 var home_art: Control     # sfondo della Home, arriva fino al bordo superiore della finestra
 var pages: Array[Control] = []
 var navs: Array[Button] = []
@@ -262,6 +263,11 @@ func _build_background() -> void:
 	fade.anchor_top = 0.46
 	fade.anchor_right = 1.0
 	fade.anchor_bottom = 0.701
+	lib_dim = ColorRect.new()
+	lib_dim.color = Color(P.BG, 0.62)
+	lib_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home_art.add_child(lib_dim)
+	lib_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 # ================================================================ STRUTTURA
@@ -311,9 +317,7 @@ func _build_layout() -> void:
 	library.action_pressed.connect(_on_primary_action)
 	library.open_folder_pressed.connect(func(): core.open_install_folder())
 	library.uninstall_pressed.connect(_on_uninstall)
-	library.check_pressed.connect(_on_check)
 	library.verify_pressed.connect(_on_verify)
-	library.github_pressed.connect(func(): core.open_project_github())
 	library.favorite_changed.connect(_on_favorite_changed)
 	library.favorite = settings.favorite
 	library.refresh_favorite()
@@ -366,19 +370,18 @@ func _build_topbar() -> Control:
 	bar.add_child(drag)
 
 	var right := HBoxContainer.new()
+	right.name = "WindowButtons"
 	right.add_theme_constant_override("separation", 6)
 	bar.add_child(right)
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	right.offset_left = -216
+	right.offset_left = -140
 	right.offset_top = 10
 	right.offset_right = -14
 	right.offset_bottom = 40
-	for spec in [["compact", "Modalità compatta (Ctrl+M)"], ["minimize", "Riduci a icona"], ["maximize", "Massimizza / Ripristina"], ["close", "Chiudi launcher"]]:
+	for spec in [["minimize", "Riduci a icona"], ["maximize", "Massimizza / Ripristina"], ["close", "Chiudi launcher"]]:
 		var b := B.window_button(spec[0], spec[0] == "close")
 		b.tooltip_text = spec[1]
-		if spec[0] == "compact":
-			b.pressed.connect(func(): window_keeper.set_compact(true))
-		elif spec[0] == "minimize":
+		if spec[0] == "minimize":
 			b.pressed.connect(func(): get_window().mode = Window.MODE_MINIMIZED)
 		elif spec[0] == "maximize":
 			b.pressed.connect(func(): window_keeper.toggle_maximize())
@@ -458,7 +461,8 @@ func show_page(index: int, animate: bool = true, record: bool = true) -> void:
 			page.visible = false
 	# la pagina Novità è un'estensione della Home: nella sidebar resta evidenziata la Home
 	sidebar.set_active(0 if index == NEWS_PAGE else index, animate)
-	home_art.visible = index == 0
+	home_art.visible = index == 0 or index == 1   # Home e Libreria
+	lib_dim.visible = index == 1
 	if index == 4:
 		_refresh_settings_page()
 	elif index == NEWS_PAGE:

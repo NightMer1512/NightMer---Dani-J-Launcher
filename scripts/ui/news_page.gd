@@ -361,8 +361,6 @@ func _make_item(index: int, is_latest: bool) -> Button:
 	row.add_child(date_label)
 	if is_latest:
 		row.add_child(B.pill("Ultima", P.ACC_SOFT, Color(P.ACC, 0.26)))
-	if _is_installed(str(r.get("tag", ""))):
-		row.add_child(B.pill("Installata", P.SUCCESS, Color(P.SUCCESS, 0.12)))
 	_ignore_mouse(m)
 	return b
 
@@ -401,8 +399,6 @@ func _show_selected() -> void:
 		c.queue_free()
 	if _selected == _latest_index():
 		_pills.add_child(B.pill("Ultima versione", P.ACC_SOFT, Color(P.ACC, 0.26)))
-	if _is_installed(tag):
-		_pills.add_child(B.pill("Installata", P.SUCCESS, Color(P.SUCCESS, 0.12)))
 	if bool(r.get("prerelease", false)):
 		_pills.add_child(B.pill("Pre-release", P.WARNING, Color(P.WARNING, 0.12)))
 

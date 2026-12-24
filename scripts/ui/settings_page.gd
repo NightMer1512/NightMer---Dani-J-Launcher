@@ -97,24 +97,27 @@ func _build() -> void:
 	_change = Button.new()
 	_change.text = "Cambia cartella"
 	B.style_secondary(_change, 13, 10)
+	B.button_icon(_change, "folder_add")
 	_change.pressed.connect(func(): change_folder_pressed.emit())
 	row.add_child(_change)
 	var open_btn := Button.new()
 	open_btn.text = "Apri cartella"
 	B.style_secondary(open_btn, 13, 10)
+	B.button_icon(open_btn, "folder")
 	open_btn.pressed.connect(func(): open_folder_pressed.emit())
 	row.add_child(open_btn)
 
 	# --- sistema
 	var sys := _card("Sistema", "settings", left)
-	_autostart = _toggle_row(sys, "Avvia il launcher con Windows", "Apre il launcher all'accensione del PC.", func(on): autostart_changed.emit(on))
+	_autostart = _toggle_row(sys, "pc", "Avvia il launcher con Windows", "Apre il launcher all'accensione del PC.", func(on): autostart_changed.emit(on))
 	sys.add_child(B.hline())
-	_close_on_launch = _toggle_row(sys, "Chiudi il launcher quando avvii il gioco", "Chiude questa finestra dopo aver avviato correttamente il gioco.", func(on): close_on_launch_changed.emit(on))
+	_close_on_launch = _toggle_row(sys, "exit", "Chiudi il launcher quando avvii il gioco", "Chiude questa finestra dopo aver avviato correttamente il gioco.", func(on): close_on_launch_changed.emit(on))
 	sys.add_child(B.hline())
-	_updates = _toggle_row(sys, "Controlla gli aggiornamenti all'avvio", "Cerca una nuova versione ogni volta che apri il launcher.", func(on): updates_changed.emit(on))
+	_updates = _toggle_row(sys, "refresh", "Controlla gli aggiornamenti all'avvio", "Cerca una nuova versione ogni volta che apri il launcher.", func(on): updates_changed.emit(on))
 	sys.add_child(B.hline())
 	var check_row := B.hbox(10)
 	sys.add_child(check_row)
+	check_row.add_child(_row_icon("update"))
 	var ct := B.vbox(2)
 	ct.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	check_row.add_child(ct)
@@ -123,18 +126,20 @@ func _build() -> void:
 	var now := Button.new()
 	now.text = "Controlla ora"
 	B.style_secondary(now, 12, 9)
+	B.button_icon(now, "refresh")
 	now.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	now.pressed.connect(func(): check_pressed.emit())
 	check_row.add_child(now)
 
 	# --- grafica
 	var gfx := _card("Grafica e animazioni", "spark", right)
-	_anim = _toggle_row(gfx, "Animazioni", "Transizioni tra le pagine, hover e micro-effetti.", func(on): animations_changed.emit(on))
+	_anim = _toggle_row(gfx, "spark", "Animazioni", "Transizioni tra le pagine, hover e micro-effetti.", func(on): animations_changed.emit(on))
 	gfx.add_child(B.hline())
-	_splash = _toggle_row(gfx, "Schermata iniziale animata", "Logo con effetto neon mentre il launcher controlla gli aggiornamenti.", func(on): splash_changed.emit(on))
+	_splash = _toggle_row(gfx, "eye", "Schermata iniziale animata", "Logo con effetto neon mentre il launcher controlla gli aggiornamenti.", func(on): splash_changed.emit(on))
 	gfx.add_child(B.hline())
 	var scale_row := B.hbox(10)
 	gfx.add_child(scale_row)
+	scale_row.add_child(_row_icon("sliders"))
 	var st := B.vbox(2)
 	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scale_row.add_child(st)
@@ -150,16 +155,17 @@ func _build() -> void:
 
 	# --- informazioni
 	var about := _card("Informazioni", "info", right)
-	about.add_child(_info_row("Gioco", "Jump in the Night"))
+	about.add_child(_info_row("gamepad", "Gioco", "Jump in the Night"))
 	about.add_child(B.hline())
-	about.add_child(_info_row("Sviluppatori", "NightMer · Dani J"))
+	about.add_child(_info_row("users", "Sviluppatori", "NightMer · Dani J"))
 	about.add_child(B.hline())
-	about.add_child(_info_row("Versione launcher", LAUNCHER_VERSION))
+	about.add_child(_info_row("info", "Versione launcher", LAUNCHER_VERSION))
 	about.add_child(B.hline())
-	about.add_child(_info_row("Motore", "Godot 4 · GDScript"))
+	about.add_child(_info_row("tools", "Motore", "Godot 4 · GDScript"))
 	var gh := Button.new()
 	gh.text = "Apri la pagina del progetto"
 	B.style_secondary(gh, 12, 9)
+	B.button_icon(gh, "github")
 	gh.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	gh.pressed.connect(func(): github_pressed.emit())
 	about.add_child(gh)
@@ -195,9 +201,10 @@ func _card(title_text: String, icon_kind: String, parent: Control) -> VBoxContai
 	return v
 
 
-func _toggle_row(parent: Control, title_text: String, subtitle: String, callback: Callable) -> Button:
+func _toggle_row(parent: Control, icon_kind: String, title_text: String, subtitle: String, callback: Callable) -> Button:
 	var row := B.hbox(12)
 	parent.add_child(row)
+	row.add_child(_row_icon(icon_kind))
 	var texts := B.vbox(2)
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(texts)
@@ -209,8 +216,16 @@ func _toggle_row(parent: Control, title_text: String, subtitle: String, callback
 	return sw
 
 
-func _info_row(key: String, value: String) -> Control:
+func _row_icon(kind: String) -> Control:
+	var c := CenterContainer.new()
+	c.custom_minimum_size = Vector2(22, 0)
+	c.add_child(B.icon(kind, 18, P.ACC_SOFT, 2.0))
+	return c
+
+
+func _info_row(icon_kind: String, key: String, value: String) -> Control:
 	var row := B.hbox(10)
+	row.add_child(_row_icon(icon_kind))
 	row.add_child(B.label(key, 12, P.MUTED))
 	var f := Control.new()
 	f.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -69,6 +69,7 @@ func _build() -> void:
 	var check := Button.new()
 	check.text = "Controlla aggiornamenti"
 	B.style_secondary(check, 13, 10)
+	B.button_icon(check, "refresh")
 	check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	check.pressed.connect(func(): check_pressed.emit())
 	head.add_child(check)

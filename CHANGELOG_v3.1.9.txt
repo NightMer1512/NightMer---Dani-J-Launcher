@@ -1,10 +1,9 @@
 JUMP IN THE NIGHT LAUNCHER — v3.1.9
 
-- Nuova schermata Home e nuovo menu laterale.
-- Riquadro in basso a destra: NightMer - Dani J / Game Studio.
-- "Seguici" con il solo GitHub; tolti il pulsante GitHub in alto e Trailer.
-- In fondo al menu solo la versione del launcher; nuove icone in Home e Novità.
-- Menu senza Gioca/Riprova, Informazioni ed Esci.
-- Piattaforme sospese al posto delle montagne.
-- Font Poppins del launcher, senza corsivo.
-- Ultime notizie: ultima release con immagine, testo e data; "Vedi tutte" apre tutte le novità.
+- Nuova schermata Home: logo neon, pulsante GIOCA inclinato, ultime notizie, informazioni sul gioco, Seguici (solo GitHub) e riquadro NightMer - Dani J / Game Studio.
+- Sfondo della Home uguale all'immagine delle notizie.
+- Menu laterale: Home, Libreria, Download, Aggiornamenti, Impostazioni; in fondo la versione del launcher.
+- Nuove icone in Home, nel riquadro versione e nella pagina Novità.
+- "Vedi tutte" apre tutte le novità.
+- Font Poppins del launcher.
+- Libreria ridisegnata: copertina grande, filtri, azioni, dettagli e attività.
