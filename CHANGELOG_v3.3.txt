@@ -1,0 +1,6 @@
+JUMP IN THE NIGHT LAUNCHER — v3.3
+
+- Download e Impostazioni: rimosse le montagne.
+- Impostazioni: rimosso il pulsante GitHub.
+- Aggiornamenti: immagine fino al bordo alto, pulsante centrato, firma dello studio in basso a destra.
+- Aggiornamenti: pagina con tutte le notizie del launcher, nuove icone, pulsante con il font di GIOCA.

@@ -1,4 +1,4 @@
-NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.2 "NIGHTFALL"
+NIGHTMER - DANI J GAME STUDIO — LAUNCHER v3.4 "NIGHTFALL"
 ===============================================
 
 Riprogettazione grafica completa del launcher. La logica di gioco (download a blocchi,
@@ -25,6 +25,7 @@ STRUTTURA
   project.godot                  progetto, finestra 1440x860, min 1024x620, tema scuro
   scripts/launcher_main.gd       coordinatore: finestra, pagine, segnali, testi di stato
   scripts/core/launcher_core.gd  logica: GitHub, download a blocchi, SHA-256, installazione
+  scripts/core/github_client.gd richieste a GitHub: cache, ETag, limiti, offline
   scripts/core/settings.gd       impostazioni salvate + avvio automatico con Windows
   scripts/core/window_keeper.gd  finestra: posizione/monitor ricordati, snap ai bordi, modalità compatta
   scripts/core/game_monitor.gd   sessioni di gioco, codice di uscita, rapporti di crash (user://logs)

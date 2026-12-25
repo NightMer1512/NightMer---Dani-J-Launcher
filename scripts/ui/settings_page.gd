@@ -24,6 +24,7 @@ signal splash_changed(on: bool)
 signal scale_changed(value: float)
 
 const P := preload("res://scripts/ui/ui_palette.gd")
+const FX := preload("res://scripts/ui/page_fx.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
 const M := preload("res://scripts/animations/ui_motion.gd")
 
@@ -62,10 +63,8 @@ func _build() -> void:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_child(col)
 
-	var head := B.vbox(2)
+	var head := FX.header("Configurazione del launcher", "Impostazioni")
 	col.add_child(head)
-	head.add_child(B.eyebrow("Configurazione del launcher"))
-	head.add_child(B.title("Impostazioni", 28))
 	_note = B.label("", 12, P.ACC_SOFT)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_note)
@@ -162,13 +161,6 @@ func _build() -> void:
 	about.add_child(_info_row("info", "Versione launcher", LAUNCHER_VERSION))
 	about.add_child(B.hline())
 	about.add_child(_info_row("tools", "Motore", "Godot 4 · GDScript"))
-	var gh := Button.new()
-	gh.text = "Apri la pagina del progetto"
-	B.style_secondary(gh, 12, 9)
-	B.button_icon(gh, "github")
-	gh.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	gh.pressed.connect(func(): github_pressed.emit())
-	about.add_child(gh)
 
 	# riempimento finale: le schede restano in alto e il contenuto non si allunga
 	var tail := Control.new()
@@ -179,7 +171,7 @@ func _build() -> void:
 
 func _card(title_text: String, icon_kind: String, parent: Control) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", B.panel_style(P.PANEL, 16, P.LINE))
+	panel.add_theme_stylebox_override("panel", FX.neon())
 	parent.add_child(panel)
 	var m := B.margin(20, 18, 20, 18)
 	panel.add_child(m)

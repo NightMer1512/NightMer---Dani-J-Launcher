@@ -1,0 +1,8 @@
+JUMP IN THE NIGHT LAUNCHER — v3.4
+
+- Novità del launcher: pagina più compatta.
+- Notizie del gioco e del launcher: rimosso il pulsante "Apri su GitHub".
+- Aggiornamenti: scritta "Questa sezione è per gli aggiornamenti del launcher" e sfondo corretto.
+- Aggiornamenti: riquadro Novità compatto con l'anteprima dell'ultima release.
+- GitHub: un solo gestore delle richieste, con cache su disco ed ETag.
+- GitHub: rispetta i tempi di attesa e riprova da solo; offline mostra i dati salvati.

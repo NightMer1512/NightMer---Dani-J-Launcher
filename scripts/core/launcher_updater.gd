@@ -18,15 +18,16 @@ extends Node
 
 signal state_changed(state: int, message: String)
 signal progress(percent: float, text: String)
-signal release_found(version: String, notes: String, date_text: String, size_text: String)
+signal release_found(version: String, notes: String, date_text: String, size_text: String, title: String)
 
 # ---- CONFIGURAZIONE: repository GitHub che contiene le release del launcher
 const OWNER := "NightMer1512"
 const REPO := "NightMer---Dani-J-Launcher" # Repository ufficiale delle release del launcher
-const VERSION := "3.2"                 # versione di questo launcher: aggiornala a ogni build
+const VERSION := "3.4"                 # versione di questo launcher: aggiornala a ogni build
 
 const WORK_DIR := "user://launcher_update"
-const HEADERS := ["User-Agent: JumpInTheNightLauncher", "Accept: application/vnd.github+json"]
+const CHECK_MAX_AGE := 300               # controllo automatico: riusa i dati di meno di 5 minuti fa
+const GitHub := preload("res://scripts/core/github_client.gd")
 const HEADERS_DL := ["User-Agent: JumpInTheNightLauncher"]
 
 enum State { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, READY, ERROR }
@@ -42,7 +43,8 @@ var asset_size := 0
 var last_error := ""
 var last_check_unix := 0
 
-var _http: HTTPRequest
+var github: Node
+var _message := ""
 var _dl: HTTPRequest
 var _silent := false
 var _file_path := ""
@@ -52,10 +54,6 @@ var _speed := 0.0
 
 
 func _ready() -> void:
-	_http = HTTPRequest.new()
-	_http.timeout = 15.0
-	add_child(_http)
-	_http.request_completed.connect(_on_check_done)
 	_dl = HTTPRequest.new()
 	_dl.use_threads = true
 	_dl.timeout = 0.0
@@ -64,8 +62,8 @@ func _ready() -> void:
 	set_process(false)
 
 
-func api_url() -> String:
-	return "https://api.github.com/repos/%s/%s/releases/latest" % [OWNER, REPO]
+static func releases_url() -> String:
+	return "https://api.github.com/repos/%s/%s/releases?per_page=100" % [OWNER, REPO]
 
 
 func repo_name() -> String:
@@ -94,43 +92,47 @@ func check(silent: bool = false) -> void:
 	_silent = silent
 	last_error = ""
 	_set_state(State.CHECKING, "Controllo aggiornamenti su GitHub...")
-	var err := _http.request(api_url(), HEADERS)
-	if err != OK:
-		_fail("Impossibile contattare GitHub (errore %d)." % err)
+	github.fetch(releases_url(), _on_release_data, CHECK_MAX_AGE, not silent)
 
 
-func _on_check_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
-	last_check_unix = int(Time.get_unix_time_from_system())
-	if result != HTTPRequest.RESULT_SUCCESS:
-		_fail("Connessione a GitHub non riuscita. Controlla la rete.")
+func _on_release_data(res: Dictionary) -> void:
+	if state == State.DOWNLOADING or state == State.READY:
 		return
-	if code == 404:
+	var retry := state != State.CHECKING
+	if retry:
+		_silent = true
+	last_error = res["message"]
+	var releases = res["data"]
+	if not releases is Array:
+		if not (retry and state == State.AVAILABLE):
+			_fail(res["message"])
+		return
+	last_check_unix = int(res["fetched_at"])
+	var data: Dictionary = GitHub.latest_release(releases)
+	if data.is_empty():
 		_fail("Nessuna release trovata in %s. Pubblica una release con il tag della versione." % repo_name())
-		return
-	if code == 403 or code == 429:
-		_fail("GitHub ha limitato le richieste. Riprova più tardi.")
-		return
-	if code != 200:
-		_fail("GitHub ha risposto con il codice %d." % code)
-		return
-	var data = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(data) != TYPE_DICTIONARY:
-		_fail("Risposta di GitHub non valida.")
 		return
 	latest_version = str(data.get("tag_name", "")).strip_edges()
 	release_url = str(data.get("html_url", ""))
-	release_notes = _clean_markdown(str(data.get("body", "")))
+	release_notes = str(data.get("body", ""))     # Markdown: l'anteprima lo pulisce
+	var release_name := str(data.get("name", "")).strip_edges()
 	release_date = _fmt_date(str(data.get("published_at", "")))
 	_pick_asset(data.get("assets", []))
 	if latest_version == "":
 		_fail("La release non ha un tag di versione.")
 		return
+	var note := "" if res["error"] == "" else " " + GitHub.status_text(res) + "."
+	var new_state := State.UP_TO_DATE
+	var message := "Il launcher è aggiornato."
 	if is_newer(latest_version, VERSION):
-		_set_state(State.AVAILABLE, "È disponibile la versione %s." % latest_version)
-		release_found.emit(latest_version, release_notes, release_date, _fmt_size(asset_size))
-	else:
-		_set_state(State.UP_TO_DATE, "Il launcher è aggiornato.")
-		release_found.emit(latest_version, release_notes, release_date, _fmt_size(asset_size))
+		new_state = State.AVAILABLE
+		message = "È disponibile la versione %s." % latest_version
+	message += note
+	if retry and state == new_state and message == _message:
+		return
+	_message = message
+	_set_state(new_state, message)
+	release_found.emit(latest_version, release_notes, release_date, _fmt_size(asset_size), release_name)
 
 
 func _pick_asset(assets) -> void:
@@ -338,19 +340,6 @@ static func _parts(v: String) -> Array:
 	for p in clean.split("."):
 		out.append(int(p))
 	return out
-
-
-static func _clean_markdown(text: String) -> String:
-	var out := PackedStringArray()
-	for raw in text.replace("\r", "").split("\n"):
-		var line := raw.strip_edges()
-		while line.begins_with("#"):
-			line = line.substr(1)
-		line = line.strip_edges().replace("**", "").replace("__", "").replace("`", "")
-		if line.begins_with("- ") or line.begins_with("* "):
-			line = "• " + line.substr(2)
-		out.append(line)
-	return "\n".join(out).strip_edges()
 
 
 static func _fmt_date(iso: String) -> String:

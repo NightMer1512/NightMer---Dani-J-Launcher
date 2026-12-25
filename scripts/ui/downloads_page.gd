@@ -12,6 +12,7 @@ signal cancel_pressed()
 signal check_pressed()
 
 const P := preload("res://scripts/ui/ui_palette.gd")
+const FX := preload("res://scripts/ui/page_fx.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
 const M := preload("res://scripts/animations/ui_motion.gd")
 const SpeedGraph := preload("res://scripts/ui/speed_graph.gd")
@@ -61,11 +62,9 @@ func _build() -> void:
 	# ---- intestazione
 	var head := B.hbox(12)
 	col.add_child(head)
-	var titles := B.vbox(2)
+	var titles := FX.header("Aggiornamenti e installazione", "Download")
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(titles)
-	titles.add_child(B.eyebrow("Aggiornamenti e installazione"))
-	titles.add_child(B.title("Download", 28))
 	var check := Button.new()
 	check.text = "Controlla aggiornamenti"
 	B.style_secondary(check, 13, 10)
@@ -77,8 +76,9 @@ func _build() -> void:
 
 	# ---- stato vuoto
 	_empty_card = PanelContainer.new()
-	_empty_card.add_theme_stylebox_override("panel", B.panel_style(P.PANEL, 16, P.LINE))
+	_empty_card.add_theme_stylebox_override("panel", FX.neon())
 	col.add_child(_empty_card)
+	FX.art(_empty_card)
 	var em := B.margin(24, 30, 24, 30)
 	_empty_card.add_child(em)
 	var ev := B.vbox(10)
@@ -96,9 +96,10 @@ func _build() -> void:
 
 	# ---- scheda download attivo
 	_active_card = PanelContainer.new()
-	var as_ := B.panel_style(P.PANEL, 16, Color(P.ACC_LIGHT, 0.28))
+	var as_ := FX.neon()
 	_active_card.add_theme_stylebox_override("panel", as_)
 	col.add_child(_active_card)
+	FX.art(_active_card)
 	var am := B.margin(22, 20, 22, 20)
 	_active_card.add_child(am)
 	var av := B.vbox(16)
@@ -230,6 +231,15 @@ func _stat_block(title: String, color: Color, icon_kind: String) -> Array:
 	var p := PanelContainer.new()
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p.add_theme_stylebox_override("panel", B.box(P.INSET, 12, Color(1, 1, 1, 0.05), 1))
+	var strip := ColorRect.new()
+	strip.color = color
+	strip.custom_minimum_size = Vector2(0, 3)
+	strip.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := B.margin(14, 0, 14, 0)
+	sm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sm.add_child(strip)
+	p.add_child(sm)
 	var m := B.margin(14, 12, 14, 10)
 	p.add_child(m)
 	var v := B.vbox(4)

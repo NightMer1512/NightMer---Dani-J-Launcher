@@ -9,7 +9,6 @@ extends Control
 # Segnali:
 #   back_pressed()            torna alla pagina precedente
 #   refresh_pressed()         ricarica le notizie da GitHub
-#   github_pressed(url)       apre la Release su GitHub (pulsante facoltativo)
 #
 # Uso (dal coordinatore):
 #   set_releases(lista, versione_installata)   lista = [{tag, name, body, date, url, prerelease}]
@@ -17,7 +16,6 @@ extends Control
 
 signal back_pressed()
 signal refresh_pressed()
-signal github_pressed(url: String)
 
 const P := preload("res://scripts/ui/ui_palette.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
@@ -27,7 +25,10 @@ const M := preload("res://scripts/animations/ui_motion.gd")
 const MONTHS_IT := ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
 
 var _releases: Array = []
+var eyebrow_text := "Jump in the Night"
+var title_text := "Novità del gioco"
 var _selected := 0
+var compact := false      # impaginazione più fitta (notizie del launcher)
 var _installed := ""
 var _loading := false
 
@@ -47,8 +48,6 @@ var _pills: HBoxContainer
 var _subtitle: Label
 var _date: Label
 var _body: RichTextLabel
-var _github: Button
-var _github_url := ""
 var _reveal_items: Array[Control] = []
 
 
@@ -62,10 +61,10 @@ func _ready() -> void:
 # ================================================================ COSTRUZIONE
 
 func _build() -> void:
-	var margin := B.margin(P.PAD, 22, P.PAD, 24)
+	var margin := B.margin(P.PAD, 6, P.PAD, 16) if compact else B.margin(P.PAD, 22, P.PAD, 24)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(margin)
-	var col := B.vbox(16)
+	var col := B.vbox(10 if compact else 16)
 	margin.add_child(col)
 
 	# ---- intestazione
@@ -73,7 +72,7 @@ func _build() -> void:
 	col.add_child(head)
 
 	_back = Button.new()
-	_back.custom_minimum_size = Vector2(132, 44)
+	_back.custom_minimum_size = Vector2(108, 34) if compact else Vector2(132, 44)
 	_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	B.style_secondary(_back, 13, 12)
 	_back.pressed.connect(func(): back_pressed.emit())
@@ -93,11 +92,11 @@ func _build() -> void:
 	back_row.add_child(B.label("Indietro", 13, P.TEXT, true))
 	_ignore_mouse(back_row)
 
-	var titles := B.vbox(2)
+	var titles := B.vbox(0 if compact else 2)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(titles)
-	titles.add_child(B.eyebrow("Jump in the Night"))
-	titles.add_child(B.title("Novità del gioco", 28))
+	titles.add_child(B.eyebrow(eyebrow_text))
+	titles.add_child(B.title(title_text, 19 if compact else 28))
 
 	_status = B.label("", 12, P.MUTED)
 	_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -106,7 +105,7 @@ func _build() -> void:
 	_refresh = Button.new()
 	_refresh.text = "Aggiorna"
 	_button_icon(_refresh, "refresh")
-	_refresh.custom_minimum_size = Vector2(0, 44)
+	_refresh.custom_minimum_size = Vector2(0, 34 if compact else 44)
 	_refresh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	B.style_secondary(_refresh, 13, 12)
 	_refresh.pressed.connect(func(): refresh_pressed.emit())
@@ -114,7 +113,7 @@ func _build() -> void:
 	_reveal_items.append(head)
 
 	# ---- corpo: versioni a sinistra, note a destra
-	var body := B.hbox(16)
+	var body := B.hbox(10 if compact else 16)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(body)
 
@@ -125,11 +124,11 @@ func _build() -> void:
 func _build_list_panel() -> Control:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", B.panel_style(P.PANEL, 16, P.LINE))
-	panel.custom_minimum_size = Vector2(292, 0)
+	panel.custom_minimum_size = Vector2(212 if compact else 292, 0)
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var m := B.margin(14, 16, 14, 14)
+	var m := B.margin(10, 10, 10, 10) if compact else B.margin(14, 16, 14, 14)
 	panel.add_child(m)
-	var v := B.vbox(12)
+	var v := B.vbox(8 if compact else 12)
 	m.add_child(v)
 
 	var top := B.hbox(8)
@@ -154,7 +153,7 @@ func _build_list_panel() -> Control:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(scroll)
-	_list_box = B.vbox(8)
+	_list_box = B.vbox(4 if compact else 8)
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_list_box)
 	_reveal_items.append(panel)
@@ -171,36 +170,25 @@ func _build_detail_panel() -> Control:
 	_detail_scroll = ScrollContainer.new()
 	_detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	panel.add_child(_detail_scroll)
-	var m := B.margin(28, 24, 28, 28)
+	var m := B.margin(18, 12, 18, 14) if compact else B.margin(28, 24, 28, 28)
 	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail_scroll.add_child(m)
-	var v := B.vbox(14)
+	var v := B.vbox(8 if compact else 14)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m.add_child(v)
 	_detail_box = _detail_scroll
 
 	var trow := B.hbox(12)
 	v.add_child(trow)
-	trow.add_child(_small_icon("gamepad", 30, P.ACC_BRIGHT))
-	_title = B.fl(P.F_GAME, "", 28, P.TEXT, true)
+	trow.add_child(_small_icon("gamepad", 20 if compact else 30, P.ACC_BRIGHT))
+	_title = B.fl(P.F_GAME, "", 20 if compact else 28, P.TEXT, true)
 	_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	trow.add_child(_title)
 	_pills = B.hbox(8)
 	_pills.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	trow.add_child(_pills)
-	var tfill := Control.new()
-	tfill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	trow.add_child(tfill)
-	_github = Button.new()
-	_github.text = "Apri su GitHub"
-	_button_icon(_github, "github")
-	_github.custom_minimum_size = Vector2(0, 38)
-	_github.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	B.style_secondary(_github, 12, 10)
-	_github.pressed.connect(func(): github_pressed.emit(_github_url))
-	trow.add_child(_github)
 
-	_subtitle = B.wrap(B.label("", 15, P.TEXT_2, true), 600)
+	_subtitle = B.wrap(B.label("", 13 if compact else 15, P.TEXT_2, true), 600)
 	v.add_child(_subtitle)
 
 	var drow := B.hbox(8)
@@ -226,11 +214,11 @@ func _build_detail_panel() -> Control:
 	_body.add_theme_font_override("normal_font", B.regular())
 	_body.add_theme_font_override("bold_font", B.bold())
 	_body.add_theme_font_override("mono_font", B.bold())
-	_body.add_theme_font_size_override("normal_font_size", 14)
-	_body.add_theme_font_size_override("bold_font_size", 14)
-	_body.add_theme_font_size_override("mono_font_size", 13)
+	_body.add_theme_font_size_override("normal_font_size", 13 if compact else 14)
+	_body.add_theme_font_size_override("bold_font_size", 13 if compact else 14)
+	_body.add_theme_font_size_override("mono_font_size", 12 if compact else 13)
 	_body.add_theme_color_override("default_color", P.TEXT_2)
-	_body.add_theme_constant_override("line_separation", 5)
+	_body.add_theme_constant_override("line_separation", 2 if compact else 5)
 	_body.meta_clicked.connect(func(meta): OS.shell_open(str(meta)))
 	v.add_child(_body)
 
@@ -335,7 +323,7 @@ func _is_installed(tag: String) -> bool:
 func _make_item(index: int, is_latest: bool) -> Button:
 	var r: Dictionary = _releases[index]
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 70)
+	b.custom_minimum_size = Vector2(0, 40 if compact else 70)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -343,12 +331,26 @@ func _make_item(index: int, is_latest: bool) -> Button:
 	b.pressed.connect(func(): _select(index))
 	_style_item(b, index == _selected)
 
-	var m := B.margin(14, 10, 14, 10)
+	var m := B.margin(10, 4, 10, 4) if compact else B.margin(14, 10, 14, 10)
 	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	b.add_child(m)
 	var v := B.vbox(5)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	m.add_child(v)
+	if compact:
+		# una sola riga: versione a sinistra, data a destra
+		var line := B.hbox(6)
+		v.add_child(line)
+		line.add_child(_small_icon("spark" if is_latest else "done", 13, P.ACC_SOFT))
+		line.add_child(B.fl(P.F_TITLE, str(r.get("tag", "")), 13, P.TEXT, true))
+		var gap := Control.new()
+		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(gap)
+		var day := B.fl(P.F_NUM_REG, _short_date(str(r.get("date", ""))), 11, P.MUTED)
+		day.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(day)
+		_ignore_mouse(m)
+		return b
 	var tag_row := B.hbox(8)
 	v.add_child(tag_row)
 	tag_row.add_child(_small_icon("spark" if is_latest else "done", 16, P.ACC_SOFT))
@@ -408,9 +410,6 @@ func _show_selected() -> void:
 	_subtitle.visible = show_name
 	_date.text = format_date(str(r.get("date", "")))
 
-	_github_url = str(r.get("url", ""))
-	_github.visible = _github_url != ""
-
 	var text := md_to_bbcode(str(r.get("body", "")))
 	if text.strip_edges() == "":
 		text = "[color=#9a94b3]Questa versione non ha ancora note di rilascio.[/color]"
@@ -460,6 +459,12 @@ static func _ignore_mouse(node: Node) -> void:
 		(node as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for c in node.get_children():
 		_ignore_mouse(c)
+
+
+static func _short_date(iso: String) -> String:
+	if iso.length() < 10:
+		return ""
+	return "%s/%s/%s" % [iso.substr(8, 2), iso.substr(5, 2), iso.substr(2, 2)]
 
 
 # "2026-12-19T10:20:30Z" -> "19 Dicembre 2026"

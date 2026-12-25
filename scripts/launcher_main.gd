@@ -17,6 +17,12 @@ const DownloadsPage := preload("res://scripts/ui/downloads_page.gd")
 const SettingsPage := preload("res://scripts/ui/settings_page.gd")
 const UpdatesPage := preload("res://scripts/ui/updates_page.gd")
 const NewsPage := preload("res://scripts/ui/news_page.gd")
+const LauncherNews := preload("res://scripts/ui/launcher_news.gd")
+const GitHub := preload("res://scripts/core/github_client.gd")
+var github: Node
+var _toasted_version := ""
+const LAUNCHER_NEWS := 6
+var launcher_news: Control
 const Updater := preload("res://scripts/core/launcher_updater.gd")
 const InstallDialog := preload("res://scripts/ui/install_dialog.gd")
 const Toast := preload("res://scripts/ui/toast.gd")
@@ -90,6 +96,11 @@ func _ready() -> void:
 	window_keeper.compact_changed.connect(_on_compact_changed)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	# un solo gestore delle richieste a GitHub, condiviso da gioco, notizie e aggiornamenti
+	github = GitHub.new()
+	github.name = "GitHub"
+	add_child(github)
+
 	_build_background()
 	_build_layout()
 	_build_overlays()
@@ -97,7 +108,7 @@ func _ready() -> void:
 	core = Core.new()
 	core.name = "Core"
 	add_child(core)
-	core.setup(settings)
+	core.setup(settings, github)
 	core.state_changed.connect(_on_state_changed)
 	core.progress.connect(_on_progress)
 	core.speeds.connect(_on_speeds)
@@ -123,7 +134,7 @@ func _ready() -> void:
 	if not cached_news.is_empty():
 		_show_home_news(cached_news)
 	core.start()
-	_fetch_news(true)
+	_fetch_news(false)
 
 
 func _setup_window() -> void:
@@ -272,6 +283,9 @@ func _build_background() -> void:
 
 # ================================================================ STRUTTURA
 
+var _pages_holder: Control
+
+
 func _build_layout() -> void:
 	var root := HBoxContainer.new()
 	root.add_theme_constant_override("separation", 0)
@@ -288,11 +302,14 @@ func _build_layout() -> void:
 	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	main.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(main)
-	main.add_child(_build_topbar())
+	var topbar := _build_topbar()
+	topbar.z_index = 10
+	main.add_child(topbar)
 
 	var pages_holder := Control.new()
 	pages_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pages_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pages_holder = pages_holder
 	pages_holder.clip_contents = true
 	main.add_child(pages_holder)
 
@@ -302,7 +319,9 @@ func _build_layout() -> void:
 	updates_page = UpdatesPage.new()
 	settings_page = SettingsPage.new()
 	news_page = NewsPage.new()
-	pages = [home, library, downloads, updates_page, settings_page, news_page]
+	launcher_news = LauncherNews.new()
+	launcher_news.github = github
+	pages = [home, library, downloads, updates_page, settings_page, news_page, launcher_news]
 	for p in pages:
 		pages_holder.add_child(p)
 		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -343,9 +362,10 @@ func _build_layout() -> void:
 	updates_page.release_page_pressed.connect(func(): updater.open_release_page())
 	updates_page.auto_check_changed.connect(_on_launcher_auto_check)
 
+	updates_page.all_news_pressed.connect(func(): show_page(LAUNCHER_NEWS))
+	launcher_news.back_pressed.connect(_go_back)
 	news_page.back_pressed.connect(_go_back)
 	news_page.refresh_pressed.connect(func(): _fetch_news(true))
-	news_page.github_pressed.connect(func(url): OS.shell_open(url))
 
 	settings_page.change_folder_pressed.connect(_on_change_folder)
 	settings_page.open_folder_pressed.connect(func(): core.open_install_folder())
@@ -441,6 +461,7 @@ func _build_overlays() -> void:
 # ================================================================ NAVIGAZIONE
 
 func show_page(index: int, animate: bool = true, record: bool = true) -> void:
+	_pages_holder.clip_contents = pages[index] != updates_page
 	if record and index != current_page:
 		_page_history.append(current_page)
 		if _page_history.size() > 20:
@@ -460,9 +481,14 @@ func show_page(index: int, animate: bool = true, record: bool = true) -> void:
 		elif not on:
 			page.visible = false
 	# la pagina Novità è un'estensione della Home: nella sidebar resta evidenziata la Home
-	sidebar.set_active(0 if index == NEWS_PAGE else index, animate)
+	sidebar.set_active(0 if index == NEWS_PAGE else (3 if index == LAUNCHER_NEWS else index), animate)
 	home_art.visible = index == 0 or index == 1   # Home e Libreria
 	lib_dim.visible = index == 1
+	if index == LAUNCHER_NEWS:
+		launcher_news.fetch()
+	# aprendo Aggiornamenti si cerca una nuova release (entro 5 minuti si usa la cache)
+	if index == 3 and updater != null and not updater.state in [Updater.State.DOWNLOADING, Updater.State.READY]:
+		updater.check(true)
 	if index == 4:
 		_refresh_settings_page()
 	elif index == NEWS_PAGE:
@@ -491,7 +517,7 @@ func _fetch_news(force: bool) -> void:
 func _on_news_loaded(releases: Array) -> void:
 	news_page.set_loading(false)
 	news_page.set_releases(releases, core.installed_version() if core.is_installed() else "")
-	news_page.set_status("Aggiornato ora", P.SUCCESS)
+	news_page.set_status(core.news_status, core.news_status_color)
 	if not releases.is_empty():
 		_show_home_news(releases)
 
@@ -1015,6 +1041,7 @@ func _splash_message(new_state: int, message: String) -> String:
 func _setup_updater() -> void:
 	updater = Updater.new()
 	updater.name = "Updater"
+	updater.github = github
 	add_child(updater)
 	updater.last_check_unix = settings.launcher_last_check
 	updater.state_changed.connect(_on_updater_state)
@@ -1038,9 +1065,12 @@ func _on_updater_state(new_state: int, message: String) -> void:
 			updates_page.set_last_check(_fmt_check_time(updater.last_check_unix))
 	match new_state:
 		Updater.State.AVAILABLE:
+			if _toasted_version == updater.latest_version:
+				return
+			_toasted_version = updater.latest_version
 			toasts.show_toast("Aggiornamento del launcher disponibile: %s. Aprilo dalla sezione Aggiornamenti." % updater.latest_version, "download", 6.0)
 		Updater.State.UP_TO_DATE:
-			if not updater._silent:
+			if not updater._silent and updater.last_error == "":
 				toasts.success("Il launcher è già aggiornato.")
 		Updater.State.READY:
 			toasts.success("Aggiornamento scaricato.")

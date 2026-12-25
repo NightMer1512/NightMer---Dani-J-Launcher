@@ -12,6 +12,7 @@ extends Control
 #   auto_check_changed(on)    interruttore "controlla all'avvio"
 
 signal check_pressed()
+signal all_news_pressed()
 signal download_pressed()
 signal install_pressed()
 signal cancel_pressed()
@@ -19,9 +20,12 @@ signal release_page_pressed()
 signal auto_check_changed(on: bool)
 
 const P := preload("res://scripts/ui/ui_palette.gd")
+const FX := preload("res://scripts/ui/page_fx.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
 const M := preload("res://scripts/animations/ui_motion.gd")
 const U := preload("res://scripts/core/launcher_updater.gd")
+
+const TOP := 46.0   # altezza della barra superiore
 
 var _state: int = U.State.IDLE
 var _can_self_update := false
@@ -34,6 +38,7 @@ var _subtitle: Label
 var _pill: PanelContainer
 var _pill_label: Label
 var _primary: Button
+var _primary_label: Label
 var _cancel: Button
 var _check: Button
 var _progress_box: Control
@@ -48,6 +53,10 @@ var _val_size: Label
 var _val_repo: Label
 var _val_checked: Label
 var _auto: Button
+var _auto_tick: Control
+var _auto_text: Label
+var _big: Label
+var _items: VBoxContainer
 var _reveal_items: Array[Control] = []
 
 
@@ -59,160 +68,285 @@ func _ready() -> void:
 
 
 func _build() -> void:
+	# fondo pieno su tutta la pagina (anche dietro la barra in alto): niente stacchi di colore
+	var base := ColorRect.new()
+	base.color = Color(0.04, 0.02, 0.09)
+	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	base.offset_top = -TOP
+	add_child(base)
+	# la foto parte dal bordo alto: il personaggio resta a sinistra delle Novità
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.clip_contents = true
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.anchor_bottom = 0.76
+	holder.offset_top = -TOP
+	holder.offset_right = -300
+	add_child(holder)
+	var hero := B.texture("res://assets/images/hero.jpg")
+	holder.add_child(hero)
+	B.focus_cover(holder, hero, 0.6, 0.0)
+	for g in [[Vector2(0, 0), Vector2(1, 0), 0.85, 0.1, 0.0], [Vector2(0.7, 0), Vector2(1, 0), 0.0, 1.0, 0.0], [Vector2(0, 0), Vector2(0, 1), 0.0, 1.0, 0.35]]:
+		var fade := B.gradient(Color(0.04, 0.02, 0.09, g[2]), Color(0.04, 0.02, 0.09, g[3]), g[0], g[1])
+		fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		fade.anchor_top = g[4]
+		holder.add_child(fade)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(scroll)
-	var margin := B.margin(P.PAD, 22, P.PAD, 24)
+	var margin := B.margin(P.PAD, 14, P.PAD, 24)
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(margin)
-	var col := B.vbox(16)
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var col := B.vbox(20)
 	margin.add_child(col)
 
-	# ---- intestazione
-	var head := B.hbox(12)
-	col.add_child(head)
-	var titles := B.vbox(2)
-	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(titles)
-	titles.add_child(B.eyebrow("Launcher"))
-	titles.add_child(B.title("Aggiornamenti", 28))
-	_check = Button.new()
-	_check.text = "Controlla ora"
-	B.style_secondary(_check, 13, 10)
-	B.button_icon(_check, "refresh")
-	_check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_check.pressed.connect(func(): check_pressed.emit())
-	head.add_child(_check)
-	_reveal_items.append(head)
-
-	# ---- scheda stato
-	_status_card = PanelContainer.new()
-	_status_card.add_theme_stylebox_override("panel", B.panel_style(P.PANEL, 16, Color(P.ACC_LIGHT, 0.28)))
-	col.add_child(_status_card)
-	var sm := B.margin(24, 22, 24, 22)
-	_status_card.add_child(sm)
-	var sv := B.vbox(16)
-	sm.add_child(sv)
-
-	var top := B.hbox(18)
-	sv.add_child(top)
-	_icon_tile = PanelContainer.new()
-	_icon_tile.custom_minimum_size = Vector2(64, 64)
-	_icon_tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(_icon_tile)
-	_icon_holder = CenterContainer.new()
-	_icon_tile.add_child(_icon_holder)
-
-	var mid := B.vbox(5)
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.alignment = BoxContainer.ALIGNMENT_CENTER
-	top.add_child(mid)
-	var title_row := B.hbox(10)
-	mid.add_child(title_row)
-	_title = B.fl(P.F_TITLE, "Aggiornamenti", 19, P.TEXT, true)
-	title_row.add_child(_title)
+	var top := B.hbox(24)
+	top.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(top)
+	var left := B.vbox(16)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(left)
+	# stato + nota sulla stessa riga: la scritta VERSIONE resta dov'è
+	var head := B.hbox(10)
+	left.add_child(head)
 	_pill = B.pill("Verifica", P.MUTED, Color(1, 1, 1, 0.06))
-	title_row.add_child(_pill)
+	_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	head.add_child(_pill)
+	var note := B.label("Questa sezione è per gli aggiornamenti del launcher", 12, P.TEXT_2)
+	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(note)
 	_pill_label = _pill.get_child(0) as Label
-	_subtitle = B.wrap(B.label("", 13, P.MUTED), 520)
-	mid.add_child(_subtitle)
+	_big = FX.big_title("VERSIONE\n" + U.VERSION, 88)
+	left.add_child(_big)
+	var quote := B.hbox(20)
+	left.add_child(quote)
+	var qbar := ColorRect.new()
+	qbar.color = P.ACC
+	qbar.custom_minimum_size = Vector2(5, 56)
+	quote.add_child(qbar)
+	var qtext := B.vbox(4)
+	quote.add_child(qtext)
+	_title = B.label("", 18, P.TEXT, true)
+	qtext.add_child(_title)
+	_subtitle = B.wrap(B.label("", 15, P.TEXT_2), 520)
+	qtext.add_child(_subtitle)
 
-	var actions := B.hbox(10)
-	actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(actions)
+	var actions := B.hbox(12)
+	left.add_child(actions)
+	_primary = Button.new()
+	_primary.custom_minimum_size = Vector2(350, 72)
+	B.style_primary(_primary, 22, 10)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var sb := B.box(P.ACC if st != "disabled" else Color(P.ACC, 0.4), 10, Color(0.82, 0.66, 1.0, 0.9), 2)
+		sb.skew = Vector2(0.16, 0)
+		sb.content_margin_left = 44
+		sb.shadow_color = Color(P.ACC, 0.55 if st == "hover" else 0.35)
+		sb.shadow_size = 16
+		_primary.add_theme_stylebox_override(st, sb)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_primary.add_child(center)
+	var content := B.hbox(14)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(content)
+	var icon := B.icon("refresh", 28, Color.WHITE, 2.4)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	content.add_child(icon)
+	_primary_label = B.label("CONTROLLA ORA", 26, Color.WHITE)
+	_primary_label.add_theme_font_override("font", B.font(P.F_BTN))   # come GIOCA
+	content.add_child(_primary_label)
+	_primary.pressed.connect(_on_primary)
+	M.press_feedback(_primary)
+	actions.add_child(_primary)
 	_cancel = Button.new()
 	_cancel.text = "Annulla"
-	_cancel.custom_minimum_size = Vector2(100, 46)
+	_cancel.custom_minimum_size = Vector2(110, 46)
+	_cancel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	B.style_secondary(_cancel, 13, 11)
-	B.button_icon(_cancel, "close")
 	_cancel.visible = false
 	_cancel.pressed.connect(func(): cancel_pressed.emit())
 	actions.add_child(_cancel)
-	_primary = Button.new()
-	_primary.custom_minimum_size = Vector2(210, 46)
-	B.style_primary(_primary, 14, 11)
-	B.button_icon(_primary, "update")
-	_primary.pressed.connect(_on_primary)
-	M.press_feedback(_primary)
-	M.hover_scale(_primary, 1.02)
-	actions.add_child(_primary)
-
+	# il pulsante "Controlla ora" e' quello principale
+	_check = _primary
 	_progress_box = B.vbox(8)
 	_progress_box.visible = false
-	sv.add_child(_progress_box)
+	left.add_child(_progress_box)
 	_bar = B.progress_bar(8)
+	_bar.custom_minimum_size.x = 460
+	_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_bar.max_value = 100.0
 	_progress_box.add_child(_bar)
-	_progress_text = B.fl(P.F_NUM_MED, "", 12, P.MUTED)
+	_progress_text = B.fl(P.F_NUM_MED, "", 12, P.TEXT_2)
 	_progress_box.add_child(_progress_text)
-	_reveal_items.append(_status_card)
+	_reveal_items.append(left)
 
-	# ---- riga inferiore: novità + informazioni
-	var row := B.hbox(P.GAP)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# ---- novita'
+	var nv := _panel(top, 0.0, "", "news")
+	var notes_card := nv.get_parent().get_parent() as Control
+	notes_card.custom_minimum_size = Vector2(360, 0)
+	# compatto: alto solo quanto il contenuto
+	notes_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	for side in ["left", "right", "top", "bottom"]:
+		nv.get_parent().add_theme_constant_override("margin_" + side, 14)
+	nv.add_theme_constant_override("separation", 8)
+	_notes_title = nv.get_child(0).get_child(1) as Label
+	_notes_title.text = "Novità della versione"
+	var date_row := B.hbox(8)
+	nv.add_child(date_row)
+	date_row.add_child(B.icon("calendar", 14, P.ACC_SOFT))
+	_notes_date = B.label("", 12, P.ACC_SOFT)
+	date_row.add_child(_notes_date)
+	date_row.visible = false
+	_items = B.vbox(6)
+	nv.add_child(_items)
+	_notes = B.wrap(B.label("Controlla gli aggiornamenti per leggere le novità.", 12, P.TEXT_2), 320)
+	_items.add_child(_notes)
+	var more := Button.new()
+	more.text = "Vedi tutte le notizie"
+	more.custom_minimum_size = Vector2(0, 34)
+	B.style_secondary(more, 12, 9)
+	B.button_icon(more, "news")
+	more.pressed.connect(func(): all_news_pressed.emit())
+	nv.add_child(more)
+
+	# ---- riga inferiore
+	var row := B.hbox(20)
 	col.add_child(row)
+	var iv := _panel(row, 2.8, "Informazioni", "info")
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 20)
+	iv.add_child(grid)
+	_val_current = _info_row(grid, "Installata", U.VERSION, "pc")
+	_val_latest = _info_row(grid, "Ultima versione", "-", "spark")
+	_val_size = _info_row(grid, "Dimensione", "-", "disk")
+	_val_checked = _info_row(grid, "Ultimo controllo", "Mai", "calendar")
+	_val_repo = _info_row(grid, "Repository", "%s/%s" % [U.OWNER, U.REPO], "github")
+	# il nome lungo del repository non deve allargare la pagina oltre la finestra
+	_val_repo.custom_minimum_size.x = 240
+	_val_repo.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_val_repo.mouse_filter = Control.MOUSE_FILTER_STOP
+	_val_repo.tooltip_text = _val_repo.text
 
-	var notes_card := PanelContainer.new()
-	notes_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	notes_card.size_flags_stretch_ratio = 1.5
-	notes_card.add_theme_stylebox_override("panel", B.panel_style(P.PANEL, 16, P.LINE))
-	row.add_child(notes_card)
-	var nm := B.margin(22, 20, 22, 20)
-	notes_card.add_child(nm)
-	var nv := B.vbox(12)
-	nm.add_child(nv)
-	var nhead := B.hbox(10)
-	nv.add_child(nhead)
-	nhead.add_child(_accent_bar())
-	_notes_title = B.fl(P.F_TITLE, "Novità della versione", 16, P.TEXT, true)
-	_notes_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nhead.add_child(_notes_title)
-	_notes_date = B.fl(P.F_NUM_REG, "", 12, P.MUTED)
-	nhead.add_child(_notes_date)
-	nv.add_child(B.hline(P.LINE))
-	var nscroll := ScrollContainer.new()
-	nscroll.custom_minimum_size = Vector2(0, 210)
-	nscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	nv.add_child(nscroll)
-	_notes = B.label("Nessuna informazione: controlla gli aggiornamenti per leggere le novità dell'ultima release.", 13, P.TEXT_2)
-	_notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_notes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nscroll.add_child(_notes)
-	_reveal_items.append(notes_card)
+	var av := _panel(row, 1.0, "All'avvio", "refresh")
+	av.add_child(B.wrap(B.label("Controlla gli aggiornamenti ogni volta che apri il launcher.", 13, P.TEXT_2), 200))
+	var line := B.hbox(12)
+	av.add_child(line)
+	_auto = Button.new()
+	_auto.toggle_mode = true
+	_auto.custom_minimum_size = Vector2(28, 28)
+	_auto_tick = B.icon("check", 20, Color.WHITE, 3.0)
+	_auto_tick.position = Vector2(4, 4)
+	_auto.add_child(_auto_tick)
+	_auto.toggled.connect(func(on: bool):
+		_paint_check(on)
+		auto_check_changed.emit(on))
+	line.add_child(_auto)
+	_auto_text = B.label("Attivo", 14, P.TEXT, true)
+	line.add_child(_auto_text)
+	set_auto_check(true)
 
-	var info_card := PanelContainer.new()
-	info_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_card.add_theme_stylebox_override("panel", B.panel_style(P.PANEL, 16, P.LINE))
-	row.add_child(info_card)
-	var im := B.margin(22, 20, 22, 20)
-	info_card.add_child(im)
-	var iv := B.vbox(12)
-	im.add_child(iv)
-	var ihead := B.hbox(10)
-	iv.add_child(ihead)
-	ihead.add_child(_accent_bar())
-	ihead.add_child(B.fl(P.F_TITLE, "Informazioni", 16, P.TEXT, true))
-	iv.add_child(B.hline(P.LINE))
-	_val_current = _info_row(iv, "Versione installata", U.VERSION)
-	_val_latest = _info_row(iv, "Ultima versione", "-")
-	_val_size = _info_row(iv, "Dimensione", "-")
-	_val_repo = _info_row(iv, "Repository", "%s/%s" % [U.OWNER, U.REPO])
-	_val_checked = _info_row(iv, "Ultimo controllo", "Mai")
-	iv.add_child(B.hline(P.LINE))
-	var auto_row := B.hbox(12)
-	iv.add_child(auto_row)
-	var atxt := B.vbox(2)
-	atxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	auto_row.add_child(atxt)
-	atxt.add_child(B.label("Controlla all'avvio", 14, P.TEXT, true))
-	atxt.add_child(B.wrap(B.label("Cerca un aggiornamento del launcher ogni volta che lo apri.", 11, P.MUTED), 230))
-	_auto = B.switch(true)
-	_auto.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_auto.toggled.connect(func(on: bool): auto_check_changed.emit(on))
-	auto_row.add_child(_auto)
-	_reveal_items.append(info_card)
+	# firma dello studio, come in Home
+	var lv := _panel(row, 1.0, "")
+	lv.get_child(0).queue_free()
+	lv.add_theme_constant_override("separation", 4)
+	lv.alignment = BoxContainer.ALIGNMENT_CENTER
+	var mark := B.texture("res://assets/images/launcher_mark.png", false)
+	mark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mark.custom_minimum_size = Vector2(0, 84)
+	lv.add_child(mark)
+	for item in [["NightMer - Dani J", 17, P.TEXT], ["Game Studio", 13, P.ACC_LIGHT]]:
+		var l := B.fl(P.F_LOGO, item[0], item[1], item[2], true)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lv.add_child(l)
+	var underline := ColorRect.new()
+	underline.color = P.ACC_LIGHT
+	underline.custom_minimum_size = Vector2(90, 3)
+	underline.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lv.add_child(underline)
+	_reveal_items.append_array([notes_card, row])
+
+
+func _panel(parent: Control, ratio: float, heading: String, icon_kind: String = "") -> VBoxContainer:
+	var card := PanelContainer.new()
+	if ratio > 0.0:
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_stretch_ratio = ratio
+	card.add_theme_stylebox_override("panel", FX.neon(Color(0.06, 0.03, 0.13, 0.92)))
+	parent.add_child(card)
+	var m := B.margin(22, 20, 22, 20)
+	card.add_child(m)
+	var v := B.vbox(16)
+	m.add_child(v)
+	var h := B.hbox(12)
+	v.add_child(h)
+	h.add_child(B.icon(icon_kind, 20, P.ACC_SOFT) if icon_kind != "" else _accent_bar())
+	h.add_child(B.fl(P.F_TITLE, heading, 17, P.TEXT, true))
+	return v
+
+
+func _paint_check(on: bool) -> void:
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		_auto.add_theme_stylebox_override(st, B.box(P.ACC if on else Color(1, 1, 1, 0.05), 4, Color(P.ACC_LIGHT, 0.8), 2))
+	_auto_tick.visible = on
+	_auto_text.text = "Attivo" if on else "Disattivato"
+
+
+# anteprima della notizia: titolo della release e le prime tre righe di testo
+func _fill_notes(title: String, version: String, notes: String) -> void:
+	for c in _items.get_children():
+		c.queue_free()
+	if title != "" and title.to_lower().trim_prefix("v") != version.to_lower().trim_prefix("v"):
+		var head := B.wrap(B.label(title, 14, P.TEXT, true), 320)
+		head.max_lines_visible = 2
+		_items.add_child(head)
+	var lines := preview_lines(notes)
+	if lines.is_empty():
+		lines.append("Questa release non ha note di rilascio.")
+	for t in lines:
+		var row := B.hbox(8)
+		_items.add_child(row)
+		var dot := B.label("•", 12, P.ACC_SOFT, true)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(dot)
+		var l := B.wrap(B.label(t, 12, P.TEXT_2), 300)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.max_lines_visible = 2
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.add_child(l)
+
+
+# dal Markdown della release: salta titoli, tabelle, immagini e codice; toglie segni ed emoji iniziali
+static func preview_lines(notes: String, limit: int = 3) -> PackedStringArray:
+	var link := RegEx.create_from_string("\\[([^\\]]*)\\]\\([^)]*\\)")
+	var junk := RegEx.create_from_string("!\\[[^\\]]*\\]\\([^)]*\\)|<!--.*?-->|</?[A-Za-z][^>]*>")
+	var marker := RegEx.create_from_string("^([-*+>•]\\s+|\\d+[.)]\\s+|\\[[ xX]\\]\\s+)+")
+	var out := PackedStringArray()
+	var in_code := false
+	for raw in notes.replace("\r", "").split("\n"):
+		var t := raw.strip_edges()
+		if t.begins_with("```"):
+			in_code = not in_code
+			continue
+		if in_code or t.begins_with("#") or t.begins_with("|") or t.begins_with("---") or t.begins_with("***"):
+			continue
+		t = junk.sub(t, "", true)
+		t = link.sub(t, "$1", true)
+		t = marker.sub(t.strip_edges(), "")
+		t = t.replace("**", "").replace("__", "").replace("`", "")
+		while t != "" and (t.unicode_at(0) >= 0x2100 or t.unicode_at(0) <= 32):
+			t = t.substr(1)
+		if t == "":
+			continue
+		out.append(t)
+		if out.size() == limit:
+			break
+	return out
 
 
 func _accent_bar() -> ColorRect:
@@ -224,16 +358,18 @@ func _accent_bar() -> ColorRect:
 	return c
 
 
-func _info_row(parent: Control, key: String, value: String) -> Label:
-	var r := B.hbox(10)
+func _info_row(parent: Control, key: String, value: String, icon_kind: String) -> Label:
+	var r := B.hbox(12)
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(r)
-	var k := B.label(key, 12, P.MUTED)
-	r.add_child(k)
-	var f := Control.new()
-	f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r.add_child(f)
-	var v := B.label(value, 12, P.TEXT, true)
-	r.add_child(v)
+	var ic := B.icon(icon_kind, 20, P.ACC_SOFT)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r.add_child(ic)
+	var box := B.vbox(2)
+	r.add_child(box)
+	box.add_child(B.label(key, 11, P.MUTED))
+	var v := B.label(value, 14, P.TEXT, true)
+	box.add_child(v)
 	return v
 
 
@@ -262,19 +398,20 @@ func set_can_self_update(on: bool) -> void:
 
 func set_auto_check(on: bool) -> void:
 	_auto.set_pressed_no_signal(on)
-	B._apply_switch_style(_auto, on)
+	_paint_check(on)
 
 
 func set_last_check(text: String) -> void:
 	_val_checked.text = text
 
 
-func set_release(version: String, notes: String, date_text: String, size_text: String) -> void:
+func set_release(version: String, notes: String, date_text: String, size_text: String, title: String = "") -> void:
 	_val_latest.text = version if version != "" else "-"
 	_val_size.text = size_text
 	_notes_title.text = "Novità · %s" % version if version != "" else "Novità della versione"
 	_notes_date.text = date_text
-	_notes.text = notes if notes != "" else "Questa release non ha note di rilascio."
+	_notes_date.get_parent().visible = date_text != ""
+	_fill_notes(title, version, notes)
 
 
 func set_progress(percent: float, text: String) -> void:
@@ -304,7 +441,7 @@ func set_status(state: int, message: String) -> void:
 			title = "Il launcher è aggiornato"
 			pill = "Aggiornato"
 			pill_color = P.SUCCESS
-			button = "CONTROLLA DI NUOVO"
+			button = "CONTROLLA ORA"
 		U.State.AVAILABLE:
 			icon_kind = "download"
 			title = "Aggiornamento disponibile"
@@ -336,6 +473,7 @@ func set_status(state: int, message: String) -> void:
 			pass
 	_title.text = title
 	_subtitle.text = message
+	_subtitle.visible = message.trim_suffix(".") != title
 	_pill_label.text = pill.to_upper()
 	_pill_label.add_theme_color_override("font_color", pill_color)
 	var psb := B.box(Color(pill_color.r, pill_color.g, pill_color.b, 0.12), 99, Color(pill_color.r, pill_color.g, pill_color.b, 0.35), 1)
@@ -344,12 +482,7 @@ func set_status(state: int, message: String) -> void:
 	psb.content_margin_top = 3
 	psb.content_margin_bottom = 3
 	_pill.add_theme_stylebox_override("panel", psb)
-	_icon_tile.add_theme_stylebox_override("panel", B.box(Color(tile.r, tile.g, tile.b, 0.14), 18, Color(tile.r, tile.g, tile.b, 0.4), 1))
-	for c in _icon_holder.get_children():
-		c.queue_free()
-	_icon_holder.add_child(B.icon(icon_kind, 28, tile.lerp(Color.WHITE, 0.35), 2.2))
-	_primary.text = button
+	_primary_label.text = button
 	_primary.disabled = not enabled
-	_check.disabled = state == U.State.CHECKING or state == U.State.DOWNLOADING
 	_cancel.visible = state == U.State.DOWNLOADING
 	_progress_box.visible = state == U.State.DOWNLOADING or state == U.State.READY

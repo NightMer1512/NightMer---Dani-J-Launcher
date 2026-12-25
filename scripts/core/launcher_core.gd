@@ -20,10 +20,12 @@ signal verify_finished(result: Dictionary)   # fine di "Verifica e ripara": ok, 
 signal disk_space_low(message: String)       # spazio su disco insufficiente: il download non parte
 
 const SettingsScript := preload("res://scripts/core/settings.gd")
+const GitHub := preload("res://scripts/core/github_client.gd")
+const P := preload("res://scripts/ui/ui_palette.gd")
 
 const OWNER := "NightMer1512"
 const REPO := "only-upProject"
-const LAUNCHER_VERSION := "3.2"
+const LAUNCHER_VERSION := "3.4"
 
 # ---- il gioco
 const GAME_TITLE := "Jump in the Night"
@@ -35,21 +37,21 @@ const CHUNK_SIZE := 16 * 1024 * 1024            # dimensione di ogni blocco scar
 const HASH_FAILED := 1000
 const MANIFEST_FILE := "files-manifest.json"    # impronte SHA-256 dei file del gioco, salvate a ogni installazione
 const SPACE_MARGIN := 100 * 1024 * 1024         # margine di sicurezza (oltre al 5%) per il controllo dello spazio
-const HEADERS_API := ["User-Agent: JumpInTheNightLauncher", "Accept: application/vnd.github+json"]
+const CHECK_MAX_AGE := 600                       # controllo automatico: riusa i dati di meno di 10 minuti fa
 const HEADERS_DOWNLOAD := ["User-Agent: JumpInTheNightLauncher"]
 
 enum State { CHECKING, NEEDS_UPDATE, DOWNLOADING, EXTRACTING, READY, ERROR }
 
-var api_url := "https://api.github.com/repos/%s/%s/releases/latest" % [OWNER, REPO]
-
 # ---- notizie: tutte le release pubblicate su GitHub (una sezione per versione)
 const NEWS_CACHE := "user://news_cache.json"
-const NEWS_MIN_INTERVAL := 60                      # secondi minimi tra due richieste automatiche
-var news_url := "https://api.github.com/repos/%s/%s/releases?per_page=100" % [OWNER, REPO]
-var news_http: HTTPRequest
+const NEWS_MAX_AGE := 900
+# un solo indirizzo per versione del gioco e notizie: una richiesta vale per entrambi
+var releases_url := "https://api.github.com/repos/%s/%s/releases?per_page=100" % [OWNER, REPO]
+var github: Node
+var news_status := ""
+var news_status_color := P.SUCCESS
 var news_releases: Array = []
 var news_loading := false
-var news_last_fetch := 0
 
 # ---- stato
 var settings
@@ -94,8 +96,9 @@ var _repair_stats := {}
 
 # ================================================================ AVVIO
 
-func setup(cfg) -> void:
+func setup(cfg, client: Node) -> void:
 	settings = cfg
+	github = client
 	install_dir = settings.install_dir
 	zip_path = ProjectSettings.globalize_path("user://update.zip")
 	part_path = ProjectSettings.globalize_path("user://update.part")
@@ -105,9 +108,6 @@ func setup(cfg) -> void:
 	http = HTTPRequest.new()
 	add_child(http)
 	http.request_completed.connect(_on_request_completed)
-	news_http = HTTPRequest.new()
-	add_child(news_http)
-	news_http.request_completed.connect(_on_news_completed)
 	# le impostazioni cambiate dal launcher arrivano qui (require_confirmation) e vengono salvate
 	get_tree().root.files_dropped.connect(func(_files): pass)  # segnaposto: nessun effetto
 
@@ -115,7 +115,7 @@ func setup(cfg) -> void:
 
 func start() -> void:
 	if settings.check_updates_on_start or not is_installed():
-		check_for_updates()
+		check_for_updates(false)
 	else:
 		_set_state(State.READY, "Controllo automatico degli aggiornamenti disattivato", "PLAY", true)
 
@@ -212,40 +212,39 @@ func _on_check_failed() -> void:
 
 # ================================================================ 1. CONTROLLO VERSIONE
 
-func check_for_updates() -> void:
+func check_for_updates(force: bool = true) -> void:
 	if state == State.DOWNLOADING or state == State.EXTRACTING:
 		return
 	_set_state(State.CHECKING, "Controllo aggiornamenti...", "ATTENDERE", false)
-	http.download_file = ""
-	var err := http.request(api_url, HEADERS_API)
-	if err != OK:
-		_on_check_failed()
+	github.fetch(releases_url, _on_release_data, CHECK_MAX_AGE, force)
 
 
-func _on_request_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	match state:
-		State.CHECKING:
-			_handle_check(result, code, body)
-		State.DOWNLOADING:
-			_handle_download(result, code)
+func _on_request_completed(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+	if state == State.DOWNLOADING:
+		_handle_download(result, code)
 
 
-func _handle_check(result: int, code: int, body: PackedByteArray) -> void:
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		if code == 403:
-			last_error = "GitHub ha limitato le richieste. Riprova più tardi."
-			_set_state(State.ERROR, last_error, "RIPROVA", true)
+func _on_release_data(res: Dictionary) -> void:
+	# un tentativo automatico riuscito più tardi non deve disturbare download, verifica o partita
+	var retry := state != State.CHECKING
+	if retry and (state == State.DOWNLOADING or state == State.EXTRACTING or _op != "" or _paused or game_running()):
+		return
+	var releases = res["data"]
+	var data: Dictionary = GitHub.latest_release(releases) if releases is Array else {}
+	var offline: bool = res["error"] == "offline"
+	if data.is_empty() or (offline and not is_installed()):
+		if retry and data.is_empty():
+			return
+		if res["error"] == "rate":
+			last_error = res["message"]
+			if is_installed():
+				_set_state(State.READY, last_error, "PLAY", true)
+			else:
+				_set_state(State.ERROR, last_error, "RIPROVA", true)
 			release_failed.emit(last_error)
 			return
 		_on_check_failed()
 		release_failed.emit("Controllo non riuscito.")
-		return
-
-	var data = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(data) != TYPE_DICTIONARY:
-		last_error = "Risposta di GitHub non valida."
-		_set_state(State.ERROR, last_error, "RIPROVA", true)
-		release_failed.emit(last_error)
 		return
 
 	latest_version = str(data.get("tag_name", ""))
@@ -270,7 +269,9 @@ func _handle_check(result: int, code: int, body: PackedByteArray) -> void:
 		return
 
 	var installed := is_installed()
-	if installed and installed_version() == latest_version:
+	if offline and installed and installed_version() != latest_version:
+		_set_state(State.READY, "Impossibile controllare gli aggiornamenti (sei offline?)", "PLAY", true)
+	elif installed and installed_version() == latest_version:
 		_set_state(State.READY, "Gioco aggiornato (%s)" % latest_version, "PLAY", true)
 	elif _paused:
 		_set_state(State.NEEDS_UPDATE, "Download in pausa", "RIPRENDI", true)
@@ -312,27 +313,17 @@ func load_news_cache() -> Array:
 func fetch_news(force: bool = false) -> void:
 	if news_loading:
 		return
-	var now := int(Time.get_unix_time_from_system())
-	if not force and news_last_fetch > 0 and now - news_last_fetch < NEWS_MIN_INTERVAL:
-		return
 	news_loading = true
-	var err := news_http.request(news_url, HEADERS_API)
-	if err != OK:
-		news_loading = false
-		news_failed.emit("Impossibile contattare GitHub.")
+	github.fetch(releases_url, _on_news_data, NEWS_MAX_AGE, force)
 
 
-func _on_news_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_news_data(res: Dictionary) -> void:
 	news_loading = false
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		if code == 403:
-			news_failed.emit("GitHub ha limitato le richieste. Riprova più tardi.")
-		else:
-			news_failed.emit("Impossibile caricare le notizie (sei offline?).")
-		return
-	var data = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(data) != TYPE_ARRAY:
-		news_failed.emit("Risposta di GitHub non valida.")
+	news_status = GitHub.status_text(res)
+	news_status_color = P.SUCCESS if res["error"] == "" else P.WARNING
+	var data = res["data"]
+	if not data is Array:
+		news_failed.emit(res["message"])
 		return
 	var list: Array = []
 	for r in data:
@@ -352,7 +343,6 @@ func _on_news_completed(result: int, code: int, _headers: PackedStringArray, bod
 	# dalla più recente alla più vecchia (le date ISO si confrontano come testo)
 	list.sort_custom(func(a, b): return str(a["date"]) > str(b["date"]))
 	news_releases = list
-	news_last_fetch = int(Time.get_unix_time_from_system())
 	var f := FileAccess.open(NEWS_CACHE, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(list))
