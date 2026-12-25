@@ -17,12 +17,21 @@ const DownloadsPage := preload("res://scripts/ui/downloads_page.gd")
 const SettingsPage := preload("res://scripts/ui/settings_page.gd")
 const UpdatesPage := preload("res://scripts/ui/updates_page.gd")
 const NewsPage := preload("res://scripts/ui/news_page.gd")
+const NotiziePage := preload("res://scripts/ui/notizie_page.gd")
+const NOTIZIE := 7
+const GuidePage := preload("res://scripts/ui/guide_page.gd")
+const GUIDE := 8
+var guide: Control
+var notizie: Control
+var release_image: Node
+var _tabs: Array[Button] = []
 const LauncherNews := preload("res://scripts/ui/launcher_news.gd")
 const GitHub := preload("res://scripts/core/github_client.gd")
 var github: Node
 var _toasted_version := ""
 const LAUNCHER_NEWS := 6
 var launcher_news: Control
+var launcher_patch: Control
 const Updater := preload("res://scripts/core/launcher_updater.gd")
 const InstallDialog := preload("res://scripts/ui/install_dialog.gd")
 const Toast := preload("res://scripts/ui/toast.gd")
@@ -318,10 +327,17 @@ func _build_layout() -> void:
 	downloads = DownloadsPage.new()
 	updates_page = UpdatesPage.new()
 	settings_page = SettingsPage.new()
-	news_page = NewsPage.new()
+	release_image = preload("res://scripts/core/release_image.gd").new()
+	add_child(release_image)
+	news_page = preload("res://scripts/ui/game_news_page.gd").new()
+	news_page.release_image = release_image
 	launcher_news = LauncherNews.new()
 	launcher_news.github = github
-	pages = [home, library, downloads, updates_page, settings_page, news_page, launcher_news]
+	notizie = NotiziePage.new()
+	guide = GuidePage.new()
+	pages = [home, library, downloads, updates_page, settings_page, news_page, launcher_news, notizie, guide]
+	launcher_patch = preload("res://scripts/ui/launcher_patch_page.gd").new()
+	pages.append(launcher_patch)
 	for p in pages:
 		pages_holder.add_child(p)
 		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -332,6 +348,13 @@ func _build_layout() -> void:
 	home.open_release_pressed.connect(func(): show_page(NEWS_PAGE))
 	home.open_folder_pressed.connect(func(): core.open_install_folder())
 	home.library_pressed.connect(func(): show_page(1))
+	home.launcher_news_pressed.connect(func(): show_page(LAUNCHER_NEWS))
+	home.guide_pressed.connect(func(): show_page(GUIDE))
+	guide.back_pressed.connect(_go_back)
+	guide.library_pressed.connect(func(): show_page(1))
+	notizie.read_pressed.connect(func(tag: String):
+		news_page.open_release(tag)
+		show_page(NEWS_PAGE))
 
 	library.action_pressed.connect(_on_primary_action)
 	library.open_folder_pressed.connect(func(): core.open_install_folder())
@@ -363,8 +386,13 @@ func _build_layout() -> void:
 	updates_page.auto_check_changed.connect(_on_launcher_auto_check)
 
 	updates_page.all_news_pressed.connect(func(): show_page(LAUNCHER_NEWS))
-	launcher_news.back_pressed.connect(_go_back)
-	news_page.back_pressed.connect(_go_back)
+	launcher_news.back_pressed.connect(func(): show_page(3))
+	launcher_news.read_release.connect(func(tag: String):
+		launcher_patch.set_releases(launcher_news._releases, Updater.VERSION)
+		launcher_patch.open_release(tag)
+		show_page(pages.find(launcher_patch)))
+	launcher_patch.back_pressed.connect(func(): show_page(LAUNCHER_NEWS))
+	news_page.back_pressed.connect(func(): show_page(NOTIZIE))
 	news_page.refresh_pressed.connect(func(): _fetch_news(true))
 
 	settings_page.change_folder_pressed.connect(_on_change_folder)
@@ -388,6 +416,26 @@ func _build_topbar() -> Control:
 	drag.mouse_filter = Control.MOUSE_FILTER_STOP
 	drag.gui_input.connect(_on_topbar_input)
 	bar.add_child(drag)
+
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 18)
+	bar.add_child(tabs)
+	tabs.position = Vector2(30, 8)
+	for spec in [["Scopri", 0], ["Notizie", NOTIZIE]]:
+		var tab := Button.new()
+		tab.text = spec[0]
+		tab.focus_mode = Control.FOCUS_NONE
+		B.style_text(tab, 17)
+		var line := ColorRect.new()
+		line.color = P.ACC
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tab.add_child(line)
+		line.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		line.offset_top = -3
+		var target: int = spec[1]
+		tab.pressed.connect(func(): show_page(target))
+		tabs.add_child(tab)
+		_tabs.append(tab)
 
 	var right := HBoxContainer.new()
 	right.name = "WindowButtons"
@@ -461,7 +509,7 @@ func _build_overlays() -> void:
 # ================================================================ NAVIGAZIONE
 
 func show_page(index: int, animate: bool = true, record: bool = true) -> void:
-	_pages_holder.clip_contents = pages[index] != updates_page
+	_pages_holder.clip_contents = pages[index] != updates_page and pages[index] != launcher_news
 	if record and index != current_page:
 		_page_history.append(current_page)
 		if _page_history.size() > 20:
@@ -481,8 +529,12 @@ func show_page(index: int, animate: bool = true, record: bool = true) -> void:
 		elif not on:
 			page.visible = false
 	# la pagina Novità è un'estensione della Home: nella sidebar resta evidenziata la Home
-	sidebar.set_active(0 if index == NEWS_PAGE else (3 if index == LAUNCHER_NEWS else index), animate)
-	home_art.visible = index == 0 or index == 1   # Home e Libreria
+	sidebar.set_active(0 if index == NEWS_PAGE or index == NOTIZIE or index == GUIDE else (3 if index == LAUNCHER_NEWS or pages[index] == launcher_patch else index), animate)
+	home_art.visible = index == 1   # Libreria (la Home ha il suo slider)
+	for i in _tabs.size():
+		_tabs[i].get_parent().visible = index == 0 or index == NOTIZIE
+		_tabs[i].modulate = Color.WHITE if (i == 1) == (index == NOTIZIE) else Color(1, 1, 1, 0.55)
+		_tabs[i].get_child(0).visible = (i == 1) == (index == NOTIZIE)
 	lib_dim.visible = index == 1
 	if index == LAUNCHER_NEWS:
 		launcher_news.fetch()
@@ -524,11 +576,13 @@ func _on_news_loaded(releases: Array) -> void:
 
 func _show_home_news(releases: Array) -> void:
 	var a: Dictionary = releases[0]
+	release_image.fetch(a, home.set_news_image)
+	release_image.fetch(a, notizie.set_image)
+	notizie.set_releases(releases)
 	home.set_news_date(NewsPage.format_date(str(a.get("date", ""))))
 	home.set_news(str(a.get("name", a.get("tag", ""))), str(a.get("body", "")))
-	if releases.size() > 1:
-		var b: Dictionary = releases[1]
-		home.set_second_news(str(b.get("name", b.get("tag", ""))), str(b.get("body", "")), NewsPage.format_date(str(b.get("date", ""))))
+	home.set_version_tag(str(a.get("tag", "")))
+	notizie.set_news(str(a.get("name", a.get("tag", ""))), home._plain(str(a.get("body", ""))), NewsPage.format_date(str(a.get("date", ""))))
 
 
 func _on_news_failed(reason: String) -> void:

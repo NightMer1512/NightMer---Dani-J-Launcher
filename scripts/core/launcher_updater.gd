@@ -23,7 +23,7 @@ signal release_found(version: String, notes: String, date_text: String, size_tex
 # ---- CONFIGURAZIONE: repository GitHub che contiene le release del launcher
 const OWNER := "NightMer1512"
 const REPO := "NightMer---Dani-J-Launcher" # Repository ufficiale delle release del launcher
-const VERSION := "3.4"                 # versione di questo launcher: aggiornala a ogni build
+const VERSION := "3.5"                 # versione di questo launcher: aggiornala a ogni build
 
 const WORK_DIR := "user://launcher_update"
 const CHECK_MAX_AGE := 300               # controllo automatico: riusa i dati di meno di 5 minuti fa

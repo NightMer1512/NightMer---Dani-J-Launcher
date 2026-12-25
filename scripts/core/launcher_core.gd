@@ -14,6 +14,7 @@ signal release_loaded(version: String, title: String, body: String)
 signal release_failed(reason: String)
 signal game_started()
 signal game_exited(exit_code: int, duration: int, start_unix: int)   # il gioco si è chiuso (codice -1 = sconosciuto)
+const ReleaseImage := preload("res://scripts/core/release_image.gd")
 signal news_loaded(releases: Array)
 signal news_failed(reason: String)
 signal verify_finished(result: Dictionary)   # fine di "Verifica e ripara": ok, controllati, danneggiati, ripristinati, messaggio
@@ -25,7 +26,7 @@ const P := preload("res://scripts/ui/ui_palette.gd")
 
 const OWNER := "NightMer1512"
 const REPO := "only-upProject"
-const LAUNCHER_VERSION := "3.4"
+const LAUNCHER_VERSION := "3.5"
 
 # ---- il gioco
 const GAME_TITLE := "Jump in the Night"
@@ -332,7 +333,10 @@ func _on_news_data(res: Dictionary) -> void:
 		var tag := str(r.get("tag_name", "")).strip_edges()
 		if tag == "":
 			continue
+		var cover: Dictionary = ReleaseImage.pick(r)
 		list.append({
+			"image": cover["url"],
+			"image_key": cover["key"],
 			"tag": tag,
 			"name": str(r.get("name", "")).strip_edges(),
 			"body": str(r.get("body", "")),

@@ -672,3 +672,38 @@ static func cover_thumb(w: int, h: int, radius: int, path: String = "res://asset
 	p.add_child(t)
 	round_tex(t, float(radius))
 	return p
+
+
+# bottoni identici all'HTML: sfumatura, riflesso in alto, bordo chiaro e bagliore
+static func skin(b: Button, primary: bool) -> void:
+	var base := "res://assets/images/btn_" + ("primary" if primary else "secondary")
+	for state in [["normal", ""], ["hover", "_hover"], ["pressed", "_down"]]:
+		var sb := StyleBoxTexture.new()
+		sb.texture = load(base + str(state[1]) + ".png")
+		sb.set_texture_margin_all(30)
+		sb.set_expand_margin_all(16)
+		sb.content_margin_left = 26
+		sb.content_margin_right = 26
+		sb.content_margin_top = 9
+		sb.content_margin_bottom = 9
+		b.add_theme_stylebox_override(str(state[0]), sb)
+	if not b.has_meta("compact"):
+		b.set_meta("compact", true)
+		b.ready.connect(func(): _compact(b), CONNECT_DEFERRED)
+		b.minimum_size_changed.connect(func(): _compact(b), CONNECT_DEFERRED)
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, Color.WHITE)
+
+
+# il bottone è largo quanto la sua scritta (quelli senza testo restano come sono)
+static func _compact(b: Button) -> void:
+	if not is_instance_valid(b) or b.text == "":
+		return
+	if b.custom_minimum_size.x > 0.0:
+		b.custom_minimum_size.x = 0.0
+	b.custom_minimum_size.x = float(b.get_meta("min_w", 0.0))
+	if b.get_parent() is Container:
+		if b.size_flags_horizontal & Control.SIZE_FILL:
+			b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	else:
+		b.size.x = 0.0

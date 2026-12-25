@@ -1,0 +1,20 @@
+JUMP IN THE NIGHT LAUNCHER — v3.5
+
+- Home: slider con quattro schede (gioco, novità, come si gioca, launcher) e avanzamento automatico.
+- In alto: linguette Scopri e Notizie.
+- Nuova pagina Notizie con l'ultima notizia del gioco e i prossimi giochi.
+- Home con la disposizione dell'HTML, pulsanti arrotondati, icone e animazioni.
+- Nuova sezione Come si gioca.
+- Come si gioca: comandi, consigli e scalata animata.
+- Home: sezione I nostri giochi e stelline animate.
+- Bottoni e barra laterale come nell'HTML.
+- Come si gioca si apre solo dal pulsante.
+- Bottoni larghi quanto le scritte.
+- Ritocchi a barra laterale, schermata di avvio e Come si gioca.
+- Bottoni proporzionati alle scritte in tutto il launcher (corretto INSTALLA/GIOCA schiacciato).
+- Miniature a destra rifatte; schede Home con riquadri, barra viola e bordi come negli screenshot.
+- Rimosse le stelline lampeggianti (interfaccia e video di sfondo).
+- Notizie del gioco impaginate come pagina patch.
+- Fuori dalla Home i bottoni tornano in stile piatto.
+- Le notizie del gioco usano l’immagine allegata alla Release GitHub.
+- Comandi animati in Come si gioca, bottone Leggi le novità, schede Home più piccole, angoli del video arrotondati, tolti i giochi "in arrivo".

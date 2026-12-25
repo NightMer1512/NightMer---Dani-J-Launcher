@@ -11,14 +11,14 @@ const P := preload("res://scripts/ui/ui_palette.gd")
 const B := preload("res://scripts/ui/ui_builder.gd")
 const M := preload("res://scripts/animations/ui_motion.gd")
 
-const NAV_H := 50.0
+const NAV_H := 49.0
 const NAV_GAP := 6.0
 const Updater := preload("res://scripts/core/launcher_updater.gd")
 const LAUNCHER_VERSION := Updater.VERSION
 
 const ITEMS := [
 	{"id": 0, "label": "Home", "icon": "home"},
-	{"id": 1, "label": "Libreria", "icon": "library"},
+	{"id": 1, "label": "Libreria", "icon": "gamepad"},
 	{"id": 2, "label": "Download", "icon": "download"},
 	{"id": 3, "label": "Aggiornamenti", "icon": "refresh"},
 	{"id": 4, "label": "Impostazioni", "icon": "settings"},
@@ -55,16 +55,17 @@ func _build() -> void:
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+
 	var col := B.vbox(0)
 	add_child(col)
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 0)
 
 	# ---- marchio grande e centrato
-	var brand_margin := B.margin(40, 26, 40, 30)
+	var brand_margin := B.margin(56, 34, 56, 34)
 	col.add_child(brand_margin)
 	var mark := B.texture("res://assets/images/launcher_mark.png", false)
-	mark.custom_minimum_size = Vector2(150, 100)
+	mark.custom_minimum_size = Vector2(126, 84)
 	mark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	brand_margin.add_child(mark)
 
@@ -81,9 +82,9 @@ func _build() -> void:
 
 	_indicator = Panel.new()
 	_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var isb := B.box(Color(P.ACC, 0.55), 10, Color(P.ACC_LIGHT, 0.55), 1)
+	var isb := B.box(Color(0.43, 0.14, 0.76), 12, Color(P.ACC_LIGHT, 0.8), 1)
 	isb.shadow_color = Color(P.ACC, 0.45)
-	isb.shadow_size = 16
+	isb.shadow_size = 20
 	_indicator.add_theme_stylebox_override("panel", isb)
 	nav_wrap.add_child(_indicator)
 	_indicator.size = Vector2(P.SIDEBAR_W - 28, NAV_H)
@@ -171,7 +172,7 @@ func _nav_button(text: String, icon_kind: String) -> Button:
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(ic)
 	_icons.append(ic)
-	var l := B.fl(P.F_MENU, text, 15, P.MUTED, true)
+	var l := B.fl(P.F_MENU, text, 16, P.MUTED, true)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(l)

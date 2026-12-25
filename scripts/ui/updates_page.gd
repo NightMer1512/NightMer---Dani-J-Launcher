@@ -26,6 +26,8 @@ const M := preload("res://scripts/animations/ui_motion.gd")
 const U := preload("res://scripts/core/launcher_updater.gd")
 
 const TOP := 46.0   # altezza della barra superiore
+const BG_VIDEO := "res://assets/video/updates_bg.ogv"   # Godot riproduce solo Ogg Theora
+const BG_COLOR := Color(0.04, 0.02, 0.09)
 
 var _state: int = U.State.IDLE
 var _can_self_update := false
@@ -70,28 +72,12 @@ func _ready() -> void:
 func _build() -> void:
 	# fondo pieno su tutta la pagina (anche dietro la barra in alto): niente stacchi di colore
 	var base := ColorRect.new()
-	base.color = Color(0.04, 0.02, 0.09)
+	base.color = BG_COLOR
 	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	base.offset_top = -TOP
 	add_child(base)
-	# la foto parte dal bordo alto: il personaggio resta a sinistra delle Novità
-	var holder := Control.new()
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.clip_contents = true
-	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	holder.anchor_bottom = 0.76
-	holder.offset_top = -TOP
-	holder.offset_right = -300
-	add_child(holder)
-	var hero := B.texture("res://assets/images/hero.jpg")
-	holder.add_child(hero)
-	B.focus_cover(holder, hero, 0.6, 0.0)
-	for g in [[Vector2(0, 0), Vector2(1, 0), 0.85, 0.1, 0.0], [Vector2(0.7, 0), Vector2(1, 0), 0.0, 1.0, 0.0], [Vector2(0, 0), Vector2(0, 1), 0.0, 1.0, 0.35]]:
-		var fade := B.gradient(Color(0.04, 0.02, 0.09, g[2]), Color(0.04, 0.02, 0.09, g[3]), g[0], g[1])
-		fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		fade.anchor_top = g[4]
-		holder.add_child(fade)
+	_build_background()
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -270,6 +256,42 @@ func _build() -> void:
 	underline.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	lv.add_child(underline)
 	_reveal_items.append_array([notes_card, row])
+
+
+# sfondo animato in loop: largo quanto la pagina, ancorato in alto (logo e scritta restano sopra i riquadri)
+func _build_background() -> void:
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.clip_contents = true
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.offset_top = -TOP
+	add_child(holder)
+	var video := VideoStreamPlayer.new()
+	video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	video.expand = true
+	video.loop = true
+	video.stream = load(BG_VIDEO)
+	holder.add_child(video)
+	# ombra a sinistra per leggere bene la versione e il pulsante
+	var shade := B.gradient(Color(BG_COLOR, 0.75), Color(BG_COLOR, 0.0), Vector2(0, 0), Vector2(1, 0))
+	holder.add_child(shade)
+	# il bordo basso del video sfuma nel fondo della pagina
+	var fade := B.gradient(Color(BG_COLOR, 0.0), BG_COLOR, Vector2(0, 0), Vector2(0, 1))
+	holder.add_child(fade)
+	var fit := func() -> void:
+		var h := holder.size.x * 9.0 / 16.0
+		video.size = Vector2(holder.size.x, h)
+		shade.size = Vector2(holder.size.x * 0.55, holder.size.y)
+		fade.position = Vector2(0, h * 0.82)
+		fade.size = Vector2(holder.size.x, h * 0.18 + 1.0)
+	holder.resized.connect(fit)
+	fit.call()
+	video.play()
+	# in pausa quando la pagina non si vede, per non consumare risorse
+	var sync := func() -> void:
+		video.paused = not is_visible_in_tree()
+	visibility_changed.connect(sync)
+	sync.call()
 
 
 func _panel(parent: Control, ratio: float, heading: String, icon_kind: String = "") -> VBoxContainer:
