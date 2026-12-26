@@ -1,0 +1,7 @@
+Jump in the Night Launcher v3.6
+
+- Nuova pagina del gioco: immagini, descrizione, dettagli e "Aggiungi alla libreria".
+- Libreria a griglia di copertine; la copertina apre la scheda del gioco.
+- Nuova animazione iniziale.
+- Novità del launcher ridisegnate, con pagina "Leggi tutto" e icone.
+- Notizie del gioco: una sezione per ogni versione e icone nelle patch.

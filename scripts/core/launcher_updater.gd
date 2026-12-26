@@ -23,11 +23,12 @@ signal release_found(version: String, notes: String, date_text: String, size_tex
 # ---- CONFIGURAZIONE: repository GitHub che contiene le release del launcher
 const OWNER := "NightMer1512"
 const REPO := "NightMer---Dani-J-Launcher" # Repository ufficiale delle release del launcher
-const VERSION := "3.5"                 # versione di questo launcher: aggiornala a ogni build
+const VERSION := "3.6"                 # versione di questo launcher: aggiornala a ogni build
 
 const WORK_DIR := "user://launcher_update"
 const CHECK_MAX_AGE := 300               # controllo automatico: riusa i dati di meno di 5 minuti fa
 const GitHub := preload("res://scripts/core/github_client.gd")
+const Delta := preload("res://scripts/core/delta_patch.gd")
 const HEADERS_DL := ["User-Agent: JumpInTheNightLauncher"]
 
 enum State { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, READY, ERROR }
@@ -48,6 +49,10 @@ var _message := ""
 var _dl: HTTPRequest
 var _silent := false
 var _file_path := ""
+var _assets: Array = []
+var _digest := ""
+var _patch_failed := false
+var _thread: Thread
 var _speed_t := 0.0
 var _speed_bytes := 0
 var _speed := 0.0
@@ -139,8 +144,15 @@ func _pick_asset(assets) -> void:
 	asset_name = ""
 	asset_url = ""
 	asset_size = 0
+	_digest = ""
 	if typeof(assets) != TYPE_ARRAY:
 		return
+	_assets = assets
+	if not _patch_failed:
+		var patch := Delta.find_asset(assets, VERSION)
+		if not patch.is_empty():
+			_use_asset(patch)
+			return
 	var best = null
 	var best_score := -1
 	for a in assets:
@@ -148,9 +160,7 @@ func _pick_asset(assets) -> void:
 			continue
 		var n := str(a.get("name", "")).to_lower()
 		var score := -1
-		if n.ends_with(".exe"):
-			score = 3
-		elif n.ends_with(".zip"):
+		if n.ends_with(".zip"):
 			score = 2
 		if score >= 0 and ("launcher" in n or "jitn" in n or "nightmer" in n):
 			score += 1
@@ -158,9 +168,14 @@ func _pick_asset(assets) -> void:
 			best_score = score
 			best = a
 	if best != null:
-		asset_name = str(best.get("name", ""))
-		asset_url = str(best.get("browser_download_url", ""))
-		asset_size = int(best.get("size", 0))
+		_use_asset(best)
+
+
+func _use_asset(a: Dictionary) -> void:
+	asset_name = str(a.get("name", ""))
+	asset_url = str(a.get("browser_download_url", ""))
+	asset_size = int(a.get("size", 0))
+	_digest = str(a.get("digest", ""))
 
 
 # ================================================================ DOWNLOAD
@@ -169,7 +184,7 @@ func download() -> void:
 	if state != State.AVAILABLE and state != State.ERROR:
 		return
 	if asset_url == "":
-		_fail("La release non contiene un file .exe o .zip da scaricare.")
+		_fail("La release non contiene un file .zip da scaricare.")
 		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(WORK_DIR))
 	_file_path = ProjectSettings.globalize_path(WORK_DIR).path_join(asset_name)
@@ -188,7 +203,7 @@ func download() -> void:
 
 
 func cancel_download() -> void:
-	if state != State.DOWNLOADING:
+	if state != State.DOWNLOADING or (_thread and _thread.is_alive()):
 		return
 	_dl.cancel_request()
 	set_process(false)
@@ -224,8 +239,55 @@ func _on_download_done(result: int, code: int, _h: PackedStringArray, _b: Packed
 	if asset_size > 0 and got != asset_size:
 		_fail("Il file scaricato è incompleto (%s su %s)." % [_fmt_size(got), _fmt_size(asset_size)])
 		return
+	if _digest.begins_with("sha256:") and FileAccess.get_sha256(_file_path) != _digest.trim_prefix("sha256:").to_lower():
+		DirAccess.remove_absolute(_file_path)
+		_fail("Controllo SHA-256 non riuscito. Riprova.")
+		return
 	progress.emit(100.0, "%s scaricati" % _fmt_size(got))
+	if asset_name.ends_with(Delta.EXT):
+		_thread = Thread.new()
+		_thread.start(_patch_worker.bind(_file_path, OS.get_executable_path().get_base_dir(), _stage_dir()))
+		return
 	_set_state(State.READY, "Aggiornamento scaricato. Riavvia il launcher per installarlo.")
+
+
+func _stage_dir() -> String:
+	return ProjectSettings.globalize_path(WORK_DIR).path_join("stage")
+
+
+func _patch_worker(patch: String, old_dir: String, stage: String) -> void:
+	_remove_tree(stage)
+	_patch_done.call_deferred(Delta.apply(patch, old_dir, stage))
+
+
+func _patch_done(err: String) -> void:
+	_thread.wait_to_finish()
+	if err == "":
+		_set_state(State.READY, "Aggiornamento pronto. Riavvia il launcher per installarlo.")
+		return
+	# ripiego: scarico il pacchetto completo
+	push_warning("Patch non applicata: " + err)
+	_patch_failed = true
+	_pick_asset(_assets)
+	state = State.AVAILABLE
+	download()
+
+
+func _exit_tree() -> void:
+	if _thread and _thread.is_started():
+		_thread.wait_to_finish()
+
+
+static func _remove_tree(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	d.include_hidden = true
+	for f in d.get_files():
+		d.remove(f)
+	for s in d.get_directories():
+		_remove_tree(path.path_join(s))
+	DirAccess.remove_absolute(path)
 
 
 # ================================================================ INSTALLAZIONE
@@ -235,7 +297,8 @@ func install_and_restart() -> bool:
 	if state != State.READY or not can_self_update():
 		return false
 
-	if not asset_name.to_lower().ends_with(".zip"):
+	var patched := asset_name.ends_with(Delta.EXT)
+	if not patched and not asset_name.to_lower().ends_with(".zip"):
 		_fail("Per questo aggiornamento è richiesto un archivio ZIP.")
 		return false
 
@@ -257,8 +320,9 @@ func install_and_restart() -> bool:
 
 	ps_lines.append("try {")
 	ps_lines.append("    Wait-Process -Id $parentPid -ErrorAction SilentlyContinue")
-	ps_lines.append("    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }")
-	ps_lines.append("    Expand-Archive -LiteralPath $archive -DestinationPath $stage -Force")
+	if not patched:   # con la patch la cartella stage e' gia' pronta e verificata
+		ps_lines.append("    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }")
+		ps_lines.append("    Expand-Archive -LiteralPath $archive -DestinationPath $stage -Force")
 
 	ps_lines.append("    $newExe = Get-ChildItem -LiteralPath $stage -Filter 'Launcher.exe' -File -Recurse | Select-Object -First 1")
 	ps_lines.append("    if ($null -eq $newExe) { throw 'Launcher.exe non trovato nello ZIP.' }")
@@ -266,14 +330,23 @@ func install_and_restart() -> bool:
 	ps_lines.append("    $newPck = Join-Path $newExe.DirectoryName 'Launcher.pck'")
 	ps_lines.append("    if (!(Test-Path -LiteralPath $newPck)) { throw 'Launcher.pck non trovato.' }")
 
-	ps_lines.append("    Copy-Item -LiteralPath $newExe.FullName -Destination (Join-Path $install 'Launcher.exe') -Force")
-	ps_lines.append("    Copy-Item -LiteralPath $newPck -Destination (Join-Path $install 'Launcher.pck') -Force")
-
-	ps_lines.append("    $ico = Join-Path $newExe.DirectoryName 'NightMer.ico'")
-	ps_lines.append("    if (Test-Path -LiteralPath $ico) { Copy-Item -LiteralPath $ico -Destination (Join-Path $install 'NightMer.ico') -Force }")
-
-	ps_lines.append("    if ((Get-Item (Join-Path $install 'Launcher.exe')).Length -ne $newExe.Length) { throw 'Verifica EXE fallita.' }")
-	ps_lines.append("    if ((Get-Item (Join-Path $install 'Launcher.pck')).Length -ne (Get-Item $newPck).Length) { throw 'Verifica PCK fallita.' }")
+	var swap := [
+		"    $src = $newExe.DirectoryName",
+		"    $names = @('Launcher.exe','Launcher.pck','NightMer.ico') | Where-Object { Test-Path -LiteralPath (Join-Path $src $_) }",
+		"    foreach ($n in $names) { $d = Join-Path $install $n; if (Test-Path -LiteralPath $d) { Copy-Item -LiteralPath $d -Destination ($d + '.bak') -Force } }",
+		"    try {",
+		"        foreach ($n in $names) {",
+		"            $d = Join-Path $install $n; $s = Join-Path $src $n",
+		"            Copy-Item -LiteralPath $s -Destination $d -Force",
+		"            if ((Get-FileHash -LiteralPath $d).Hash -ne (Get-FileHash -LiteralPath $s).Hash) { throw \"Verifica fallita: $n\" }",
+		"        }",
+		"    } catch {",
+		"        foreach ($n in $names) { $d = Join-Path $install $n; if (Test-Path -LiteralPath ($d + '.bak')) { Copy-Item -LiteralPath ($d + '.bak') -Destination $d -Force } }",
+		"        throw",
+		"    }",
+		"    foreach ($n in $names) { Remove-Item -LiteralPath (Join-Path $install ($n + '.bak')) -Force -ErrorAction SilentlyContinue }",
+	]
+	ps_lines.append_array(PackedStringArray(swap))
 
 	ps_lines.append("    Start-Process -FilePath $exe")
 	ps_lines.append("} catch {")

@@ -26,7 +26,7 @@ const P := preload("res://scripts/ui/ui_palette.gd")
 
 const OWNER := "NightMer1512"
 const REPO := "only-upProject"
-const LAUNCHER_VERSION := "3.5"
+const LAUNCHER_VERSION := "3.6"
 
 # ---- il gioco
 const GAME_TITLE := "Jump in the Night"
@@ -36,6 +36,8 @@ const GAME_EXE := "Jump in the Night.exe"
 # ---- download
 const CHUNK_SIZE := 16 * 1024 * 1024            # dimensione di ogni blocco scaricato
 const HASH_FAILED := 1000
+const PATCH_FAILED := 1001
+const Delta := preload("res://scripts/core/delta_patch.gd")
 const MANIFEST_FILE := "files-manifest.json"    # impronte SHA-256 dei file del gioco, salvate a ogni installazione
 const SPACE_MARGIN := 100 * 1024 * 1024         # margine di sicurezza (oltre al 5%) per il controllo dello spazio
 const CHECK_MAX_AGE := 600                       # controllo automatico: riusa i dati di meno di 10 minuti fa
@@ -69,6 +71,9 @@ var download_url := ""
 var expected_zip_size := 0
 var expected_zip_digest := ""
 var thread: Thread
+var _assets: Array = []
+var _full_asset := {}
+var _patch_failed := false
 var http: HTTPRequest
 var last_error := ""
 
@@ -116,7 +121,7 @@ func setup(cfg, client: Node) -> void:
 
 func start() -> void:
 	if settings.check_updates_on_start or not is_installed():
-		check_for_updates(false)
+		check_for_updates(true)
 	else:
 		_set_state(State.READY, "Controllo automatico degli aggiornamenti disattivato", "PLAY", true)
 
@@ -260,7 +265,10 @@ func _on_release_data(res: Dictionary) -> void:
 			download_url = str(asset.get("browser_download_url", ""))
 			expected_zip_size = int(asset.get("size", 0))
 			expected_zip_digest = str(asset.get("digest", ""))
+			_full_asset = asset
 			break
+	_assets = data.get("assets", [])
+	_patch_failed = false
 
 	release_loaded.emit(latest_version, release_title, release_body)
 
@@ -377,7 +385,26 @@ func primary_action() -> void:
 # Ogni pezzo completato viene accodato a update.zip: se metti in pausa (o chiudi il launcher)
 # si riparte dall'ultimo byte salvato. Se il server ignora "Range" si scarica il file intero.
 
+# patch dalla versione installata, se esiste; altrimenti il pacchetto completo
+func _choose_package() -> void:
+	if _full_asset.is_empty():
+		return
+	var a: Dictionary = {}
+	if _op != "repair" and is_installed() and not _patch_failed:
+		a = Delta.find_asset(_assets, installed_version())
+	if a.is_empty():
+		a = _full_asset
+	download_url = str(a.get("browser_download_url", ""))
+	expected_zip_size = int(a.get("size", 0))
+	expected_zip_digest = str(a.get("digest", ""))
+
+
+func _is_patch() -> bool:
+	return download_url.ends_with(Delta.EXT)
+
+
 func start_download() -> void:
+	_choose_package()
 	# prima di scaricare: c'è abbastanza spazio? (vale per installazione, aggiornamento, ripresa e riparazione)
 	var space := space_report(install_dir, _op == "repair")
 	if not space["ok"]:
@@ -472,6 +499,8 @@ func space_report(target_install_dir: String, repair: bool = false) -> Dictionar
 	var remaining_zip := expected_zip_size - mini(_file_len(zip_path), expected_zip_size)
 	var ratio := _known_ratio()
 	var est_installed := int(expected_zip_size / ratio) if ratio > 0.0 else expected_zip_size * 2
+	if _is_patch():
+		est_installed = int(installed_size() * 1.2)   # la patch ricostruisce tutto il gioco in una cartella temporanea
 	var margin := int(est_installed * 0.05) + SPACE_MARGIN
 	var need_launcher := remaining_zip + est_installed + margin            # ZIP + cartella temporanea
 	var need_game := (0 if repair else est_installed) + margin             # cartella finale (in riparazione: solo i file da sostituire)
@@ -760,8 +789,16 @@ func _extract_worker() -> void:
 		if actual == "" or actual.to_lower() != expected_zip_digest.trim_prefix("sha256:").to_lower():
 			_extract_done.call_deferred(HASH_FAILED)
 			return
-	var output := []
-	var code := OS.execute("tar", ["-xf", zip_path, "-C", staging_dir], output, true)
+	var code := 0
+	if _is_patch():
+		var err := Delta.apply(zip_path, install_dir + "/" + GAME_FOLDER, staging_dir + "/" + GAME_FOLDER)
+		if err != "":
+			push_warning("Patch non applicata: " + err)
+			_extract_done.call_deferred(PATCH_FAILED)
+			return
+	else:
+		var output := []
+		code = OS.execute("tar", ["-xf", zip_path, "-C", staging_dir], output, true)
 	if code == 0 and FileAccess.file_exists(staging_dir + "/" + GAME_FOLDER + "/" + GAME_EXE):
 		if _op == "repair":
 			_repair_apply_worker()
@@ -772,6 +809,13 @@ func _extract_worker() -> void:
 
 func _extract_done(code: int) -> void:
 	thread.wait_to_finish()
+	if code == PATCH_FAILED:
+		# ripiego: scarico il gioco completo
+		_patch_failed = true
+		DirAccess.remove_absolute(zip_path)
+		_remove_dir_recursive(staging_dir)
+		start_download()
+		return
 	if code == HASH_FAILED:
 		DirAccess.remove_absolute(zip_path)
 		_remove_dir_recursive(staging_dir)
@@ -820,7 +864,9 @@ func _extract_done(code: int) -> void:
 
 	var installed_bytes := _dir_size(install_dir)
 	var ratio := 1.0
-	if installed_bytes > 0 and _zip_bytes > 0:
+	if _is_patch():
+		ratio = _load_ratio()   # il peso di una patch non dice quanto si comprime il gioco
+	elif installed_bytes > 0 and _zip_bytes > 0:
 		ratio = clampf(float(_zip_bytes) / float(installed_bytes), 0.05, 1.0)
 	var h := FileAccess.open(history_path, FileAccess.WRITE)
 	if h:

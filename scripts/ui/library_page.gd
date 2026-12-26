@@ -9,6 +9,7 @@ extends Control
 #   verify_pressed()             Verifica e ripara: ricontrolla i file e ripristina quelli mancanti o danneggiati
 #   favorite_changed(value)      il preferito è stato cambiato e salvato
 
+signal back_pressed()
 signal action_pressed()
 signal open_folder_pressed()
 signal uninstall_pressed()
@@ -86,6 +87,17 @@ func _build() -> void:
 	title.add_theme_constant_override("shadow_offset_x", 3)
 	title.add_theme_constant_override("shadow_offset_y", 3)
 	titles.add_child(title)
+	# il titolo riporta alla griglia
+	title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	title.tooltip_text = "Torna alla libreria"
+	title.mouse_entered.connect(func(): title.modulate = Color(P.ACC_SOFT, 1.0))
+	title.mouse_exited.connect(func(): title.modulate = Color.WHITE)
+	title.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			title.modulate = Color.WHITE
+			back_pressed.emit())
 	_reveal_items.append(head)
 
 	# ---- barra dei filtri

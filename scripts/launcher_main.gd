@@ -32,6 +32,8 @@ var _toasted_version := ""
 const LAUNCHER_NEWS := 6
 var launcher_news: Control
 var launcher_patch: Control
+var library_grid: Control
+var store: Control
 const Updater := preload("res://scripts/core/launcher_updater.gd")
 const InstallDialog := preload("res://scripts/ui/install_dialog.gd")
 const Toast := preload("res://scripts/ui/toast.gd")
@@ -143,7 +145,8 @@ func _ready() -> void:
 	if not cached_news.is_empty():
 		_show_home_news(cached_news)
 	core.start()
-	_fetch_news(false)
+	_fetch_news(true)
+	_setup_home_refresh()
 
 
 func _setup_window() -> void:
@@ -338,6 +341,13 @@ func _build_layout() -> void:
 	pages = [home, library, downloads, updates_page, settings_page, news_page, launcher_news, notizie, guide]
 	launcher_patch = preload("res://scripts/ui/launcher_patch_page.gd").new()
 	pages.append(launcher_patch)
+	# al posto 1 c'è la griglia; la scheda del gioco e la pagina del negozio vanno in coda
+	library_grid = preload("res://scripts/ui/library_grid.gd").new()
+	library_grid.detail = library
+	store = preload("res://scripts/ui/store_page.gd").new()
+	pages[1] = library_grid
+	pages.append(library)
+	pages.append(store)
 	for p in pages:
 		pages_holder.add_child(p)
 		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -363,6 +373,18 @@ func _build_layout() -> void:
 	library.favorite_changed.connect(_on_favorite_changed)
 	library.favorite = settings.favorite
 	library.refresh_favorite()
+	library.back_pressed.connect(func(): show_page(1))
+	library_grid.open_pressed.connect(func(): show_page(pages.find(library)))
+	library_grid.store_pressed.connect(func(): show_page(pages.find(store)))
+	home.game_pressed.connect(func(): show_page(pages.find(store)))
+	store.back_pressed.connect(func(): show_page(0))
+	store.library_pressed.connect(func(): show_page(1))
+	store.news_pressed.connect(func(): show_page(NOTIZIE))
+	store.guide_pressed.connect(func(): show_page(GUIDE))
+	store.add_pressed.connect(func():
+		settings.in_library = true
+		settings.save()
+		_sync_library())
 
 	# vista compatta: sta sopra al layout completo e compare solo in modalità compatta
 	compact = CompactView.new()
@@ -529,13 +551,15 @@ func show_page(index: int, animate: bool = true, record: bool = true) -> void:
 		elif not on:
 			page.visible = false
 	# la pagina Novità è un'estensione della Home: nella sidebar resta evidenziata la Home
-	sidebar.set_active(0 if index == NEWS_PAGE or index == NOTIZIE or index == GUIDE else (3 if index == LAUNCHER_NEWS or pages[index] == launcher_patch else index), animate)
-	home_art.visible = index == 1   # Libreria (la Home ha il suo slider)
+	sidebar.set_active(0 if index == NEWS_PAGE or index == NOTIZIE or index == GUIDE else (3 if index == LAUNCHER_NEWS or pages[index] == launcher_patch else (1 if pages[index] == library else (0 if pages[index] == store else index))), animate)
+	home_art.visible = pages[index] == library or index == 1   # Libreria (la Home ha il suo slider)
 	for i in _tabs.size():
 		_tabs[i].get_parent().visible = index == 0 or index == NOTIZIE
 		_tabs[i].modulate = Color.WHITE if (i == 1) == (index == NOTIZIE) else Color(1, 1, 1, 0.55)
 		_tabs[i].get_child(0).visible = (i == 1) == (index == NOTIZIE)
-	lib_dim.visible = index == 1
+	lib_dim.visible = pages[index] == library or index == 1
+	if index == 1 or pages[index] == store:
+		_sync_library()
 	if index == LAUNCHER_NEWS:
 		launcher_news.fetch()
 	# aprendo Aggiornamenti si cerca una nuova release (entro 5 minuti si usa la cache)
@@ -558,6 +582,44 @@ func _go_back() -> void:
 
 # ================================================================ NOTIZIE
 
+# La Home segue le release di GitHub: controllo all'avvio e poi ogni 10 minuti
+const HOME_REFRESH := 600
+
+
+func _setup_home_refresh() -> void:
+	_fetch_launcher_release(true)
+	var timer := Timer.new()
+	timer.wait_time = HOME_REFRESH + 5
+	timer.autostart = true
+	timer.timeout.connect(_on_home_refresh)
+	add_child(timer)
+
+
+func _on_home_refresh() -> void:
+	_fetch_launcher_release(false)
+	if settings.launcher_auto_check and not updater.has_update():
+		updater.check(true)
+	if core.is_busy() or core.is_paused() or core.game_running():
+		return
+	_fetch_news(false)
+	if settings.check_updates_on_start:
+		core.check_for_updates(false)
+
+
+func _fetch_launcher_release(force: bool) -> void:
+	github.fetch(Updater.releases_url(), _on_home_launcher_release, HOME_REFRESH, force)
+
+
+func _on_home_launcher_release(res: Dictionary) -> void:
+	if not res["data"] is Array:
+		return
+	var r: Dictionary = GitHub.latest_release(res["data"])
+	if r.is_empty():
+		return
+	home.set_launcher_release(str(r.get("tag_name", "")), str(r.get("body", "")),
+			NewsPage.format_date(str(r.get("published_at", ""))))
+
+
 func _fetch_news(force: bool) -> void:
 	if core == null or core.news_loading:
 		return
@@ -579,6 +641,7 @@ func _show_home_news(releases: Array) -> void:
 	release_image.fetch(a, home.set_news_image)
 	release_image.fetch(a, notizie.set_image)
 	notizie.set_releases(releases)
+	store.set_releases(releases)
 	home.set_news_date(NewsPage.format_date(str(a.get("date", ""))))
 	home.set_news(str(a.get("name", a.get("tag", ""))), str(a.get("body", "")))
 	home.set_version_tag(str(a.get("tag", "")))
@@ -1144,3 +1207,13 @@ func _fmt_check_time(unix: int) -> String:
 	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
 	var d := Time.get_datetime_dict_from_unix_time(unix + bias)
 	return "%02d/%02d/%d %02d:%02d" % [d["day"], d["month"], d["year"], d["hour"], d["minute"]]
+
+
+# chi ha già il gioco installato lo trova in libreria senza doverlo aggiungere
+func _sync_library() -> void:
+	if not settings.in_library and core.is_installed():
+		settings.in_library = true
+		settings.save()
+	library_grid.added = settings.in_library
+	library_grid.refresh()
+	store.set_added(settings.in_library)

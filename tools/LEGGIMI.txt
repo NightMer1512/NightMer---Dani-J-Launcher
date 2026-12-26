@@ -1,0 +1,24 @@
+AGGIORNAMENTI CON xdelta3 - come testarli
+
+UNA VOLTA SOLA (in Godot, preset di esportazione Windows)
+  Risorse > "Filtri per esportare file non risorsa": tools/xdelta3.exe
+  Senza questo filtro il launcher scarica sempre il pacchetto completo.
+
+1. Esporta QUESTA 3.6 e tieni la cartella (Launcher.exe, Launcher.pck, NightMer.ico). Installala da li'.
+2. Per la 3.7 cambia la versione in DUE file:
+     scripts/core/launcher_updater.gd  -> VERSION := "3.7"
+     scripts/core/launcher_core.gd     -> LAUNCHER_VERSION := "3.7"
+   Esporta in una cartella diversa (stessi nomi dei file).
+3. Avvia tools/crea_patch.bat: cartella 3.6, cartella 3.7, tag v3.6.
+   Ottieni patch_uscita/from_v3.6.jitnpatch.
+4. Nella release v3.7 allega: lo ZIP completo (come sempre) E il file .jitnpatch.
+
+GIOCO
+  Stessa cosa: come cartelle indica quelle che contengono "Jump in the Night.exe",
+  come tag quello della versione vecchia, scritto come su GitHub (es. v1.0.0).
+  Allega patch e ZIP completo alla release del gioco.
+
+Se la patch manca o fallisce, il launcher scarica lo ZIP completo.
+La patch vale solo dalla versione indicata nel nome; puoi allegarne piu' di una.
+
+xdelta3.exe 3.1.0: https://github.com/jmacd/xdelta-gpl (licenza GPL).

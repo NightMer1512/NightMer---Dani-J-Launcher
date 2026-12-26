@@ -7,6 +7,7 @@ signal check_pressed()
 signal open_release_pressed()
 signal open_folder_pressed()
 signal library_pressed()
+signal game_pressed()
 signal launcher_news_pressed()
 signal guide_pressed()
 
@@ -207,7 +208,7 @@ func _build_title() -> void:
 # ---------------------------------------------------------------- slider (come nell'HTML)
 
 const SECONDS := 6.0
-const NOTES_35 := "Versione 3.5: slider nella Home,\nschede Scopri e Notizie\ne nuova pagina Notizie."
+const NOTES_WAIT := "Le novità del launcher compaiono qui appena si collega a GitHub."
 
 var _slides: Array[Control] = []
 var _cards: Array[Button] = []
@@ -216,6 +217,8 @@ var _current := 0
 var _elapsed := 0.0
 var _news_button: Button
 var _news_picture: TextureRect
+var _launcher_tag: Label
+var _launcher_body: Label
 
 
 func _slide() -> Control:
@@ -342,7 +345,11 @@ func _build_hero() -> void:
 		video.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		B.round_tex(video, 18.0)
 		video.play()
-	_text_slide(launcher, "LAUNCHER", "Novità del Launcher", NOTES_35, "→  Scopri", func(): launcher_news_pressed.emit())
+	var launcher_labels := _text_slide(launcher, "LAUNCHER", "Novità del Launcher", NOTES_WAIT, "→  Scopri", func(): launcher_news_pressed.emit())
+	_launcher_body = launcher_labels[1]
+	_launcher_tag = B.label("", 13, P.MUTED)
+	launcher.add_child(_launcher_tag)
+	_launcher_tag.position = Vector2(40, 248)
 
 	var column := B.vbox(10)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -354,7 +361,7 @@ func _build_hero() -> void:
 	column.offset_right = -84
 	column.offset_top = 8
 	column.offset_bottom = -256
-	var items := [["Jump in the Night", "Gioca ora", "thumb_0.jpg"], ["Novità del gioco", "Versione recente", "thumb_1.jpg"], ["Come si gioca", "Scala fino in vetta", "thumb_2.jpg"], ["Novità launcher", "Launcher v3.5", "launcher_mark.png"]]
+	var items := [["Jump in the Night", "Gioca ora", "thumb_0.jpg"], ["Novità del gioco", "Versione recente", "thumb_1.jpg"], ["Come si gioca", "Scala fino in vetta", "thumb_2.jpg"], ["Novità launcher", "Launcher", "launcher_mark.png"]]
 	for i in items.size():
 		var card := Button.new()
 		card.custom_minimum_size = Vector2(0, 88)
@@ -579,7 +586,17 @@ func set_version_tag(tag: String) -> void:
 	if tag == "" or _news_button == null:
 		return
 	_news_button.text = "★  Novità " + tag
-	_cards[1].get_child(1).text = "Novità " + tag
+	_cards[1].get_child(2).text = "Versione " + tag
+
+
+# ultima release del launcher: riquadro a destra e slide "Novità del Launcher"
+func set_launcher_release(tag: String, body: String, date: String) -> void:
+	if tag == "" or _launcher_body == null:
+		return
+	_cards[3].get_child(2).text = "Launcher " + tag
+	_launcher_tag.text = tag if date == "" else "%s  ·  %s" % [tag, date]
+	var text := _plain(body)
+	_launcher_body.text = text if text != "" else "È disponibile la versione %s del launcher." % tag
 
 
 # "I nostri giochi", sotto la fascia in basso
@@ -604,7 +621,7 @@ func _build_games() -> void:
 	game.custom_minimum_size = Vector2(320, 230)
 	B.style_secondary(game, 14, 14)
 	B.skin(game, false)
-	game.pressed.connect(func(): library_pressed.emit())
+	game.pressed.connect(func(): game_pressed.emit())
 	row.add_child(game)
 	var pic := _thumb("res://assets/images/hero.jpg", 300, 150)
 	game.add_child(pic)
